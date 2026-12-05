@@ -17,6 +17,7 @@ from routers.clubs.base import router as clubs_router
 from test_social_cancel import _row  # 같은 폴더 (pytest rootdir 기준 sys.path)
 
 USER_ID = 9201
+# 테스트 DB 는 한 프로세스에서 공유된다. 다른 파일이 쓰는 작은 id(1 등)와 겹치지 않게 고정한다.
 
 
 @pytest.fixture(scope="module")
@@ -26,9 +27,9 @@ def client():
     if not db.get(User, USER_ID):
         db.add(_row(User, id=USER_ID, realname="검색", nickname="검색", email="s@example.com", status="ACTIVE"))
     if not db.query(Club).filter(Club.name.like("검색테스트%")).count():
-        db.add(_row(Club, name="검색테스트 강남 골프회", location="서울 강남", status="ACTIVE"))
-        db.add(_row(Club, name="검색테스트 판교 라운딩", location="성남 분당", status="ACTIVE"))
-        db.add(_row(Club, name="검색테스트 100%_클럽", location="부산", status="ACTIVE"))
+        db.add(_row(Club, id=9201, name="검색테스트 강남 골프회", location="서울 강남", status="ACTIVE"))
+        db.add(_row(Club, id=9202, name="검색테스트 판교 라운딩", location="성남 분당", status="ACTIVE"))
+        db.add(_row(Club, id=9203, name="검색테스트 100%_클럽", location="부산", status="ACTIVE"))
     db.commit()
     db.close()
 
