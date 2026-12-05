@@ -2,7 +2,9 @@
 소셜 모임 관리 API - SOCIAL 타입 전용
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, status, Query
+from pydantic import BaseModel
+from typing import Optional
 from utils.content_filter import reject_banned_content
 from sqlalchemy.orm import Session
 from sqlalchemy import and_, or_, case
@@ -685,14 +687,27 @@ async def leave_social(
 # 소셜 모임 취소
 # =============================================================================
 
+class SocialCancelRequest(BaseModel):
+    reason: Optional[str] = None
+
+
+DEFAULT_SOCIAL_CANCEL_REASON = "개설자에 의한 모임 취소"
+
+
 @router.post("/{meeting_id}/cancel")
 async def cancel_social(
     meeting_id: int,
-    reason: str,
+    body: Optional[SocialCancelRequest] = Body(None),
+    reason: Optional[str] = Query(None, description="예전 호출 호환용. 본문 reason 이 우선한다."),
     current_user: User = Depends(get_current_user_allow_both),
     db: Session = Depends(get_db)
 ):
-    """소셜 모임 취소 (매니저만 가능)"""
+    """소셜 모임 취소 (매니저만 가능)
+
+    앱은 사유를 JSON 본문 {"reason": ...} 으로 보낸다(라운딩 취소와 같은 모양).
+    예전에는 reason 을 필수 쿼리 파라미터로만 받아서 앱 호출이 전부 422 였다.
+    """
+    cancel_reason = (body.reason if body else None) or reason or DEFAULT_SOCIAL_CANCEL_REASON
     
     # 모임 조회
     meeting = db.query(Meeting).filter(
@@ -723,7 +738,7 @@ async def cancel_social(
     
     # 모임 취소
     meeting.status = MeetingStatus.CANCELED
-    meeting.cancel_reason = reason
+    meeting.cancel_reason = cancel_reason
     meeting.updated_at = get_kst_now()
     
     db.commit()
