@@ -28,12 +28,16 @@ class MeetingSubtype(str, Enum):
     IRREGULAR = "IRREGULAR"
     ONE_TIME = "ONE_TIME"
 
+class SocialType(str, Enum):
+    """소셜 모임 유형"""
+    CASUAL = "CASUAL"
+    DINNER = "DINNER"
+    EVENT = "EVENT"
+
 class SettlementMethod(str, Enum):
+    """정산 방법 (라운딩/소셜 공통)"""
     EQUAL_SPLIT = "EQUAL_SPLIT"
     INDIVIDUAL = "INDIVIDUAL"
-
-class SocialSettlementMethod(str, Enum):
-    EQUAL_SPLIT = "EQUAL_SPLIT"
     TREASURER_PREPAID = "TREASURER_PREPAID"
     CLUB_FUND = "CLUB_FUND"
 
@@ -43,20 +47,25 @@ class MeetingStatus(str, Enum):
     COMPLETED = "COMPLETED"
     CANCELED = "CANCELED"
 
+class ParticipantType(str, Enum):
+    USER = "USER"
+    GUEST = "GUEST"
+
+
 class MeetingParticipantStatus(str, Enum):
+    """모임 참가자 상태"""
     PENDING = "PENDING"
     CONFIRMED = "CONFIRMED"
     CANCELED = "CANCELED"
     WAITING_LIST = "WAITING_LIST"
 
+
 class MeetingParticipantRole(str, Enum):
+    """모임 참가자 역할"""
     PARTICIPANT = "PARTICIPANT"
     ORGANIZER = "ORGANIZER"
     CO_ORGANIZER = "CO_ORGANIZER"
 
-class ParticipantType(str, Enum):
-    USER = "USER"
-    GUEST = "GUEST"
 
 class RegulationStatus(str, Enum):
     ACTIVE = "ACTIVE"
@@ -117,6 +126,7 @@ class PaymentStatus(str, Enum):
     SUCCEEDED = "SUCCEEDED"
     PENDING = "PENDING"
     FAILED = "FAILED"
+    CANCELED = "CANCELED"   # 결제 취소. Payment.canceled_at/cancel_reason 과 짝
 
 class PaymentMethod(str, Enum):
     CARD = "CARD"
@@ -136,6 +146,7 @@ class SubscriptionStatus(str, Enum):
 class TermsType(str, Enum):
     SERVICE = "SERVICE"
     PRIVACY = "PRIVACY"
+    PRIVACY_COLLECTION = "PRIVACY_COLLECTION"
     MARKETING = "MARKETING"
 
 class UserRole(str, Enum):
@@ -159,15 +170,47 @@ class InquiryType(str, Enum):
     BILLING = "BILLING"
     FEATURE_REQUEST = "FEATURE_REQUEST"
     BUG_REPORT = "BUG_REPORT"
+    ACCOUNT = "ACCOUNT"
+    PAYMENT = "PAYMENT"
+
 
 class InquiryStatus(str, Enum):
+    PENDING = "PENDING"
     SUBMITTED = "SUBMITTED"
     IN_PROGRESS = "IN_PROGRESS"
     RESOLVED = "RESOLVED"
+    COMPLETED = "COMPLETED"
+    CLOSED = "CLOSED"
 
 class Provider(str, Enum):
     LOCAL = "LOCAL"
     GOOGLE = "GOOGLE"
+    APPLE = "APPLE"
     KAKAO = "KAKAO"
     NAVER = "NAVER"
 
+class ReportTargetType(str, Enum):
+    """신고 대상 종류"""
+    CLUB = "CLUB"
+    MEETING = "MEETING"
+    CLUB_NOTICE = "CLUB_NOTICE"
+    REGULATION = "REGULATION"
+    USER = "USER"
+
+
+class ReportReason(str, Enum):
+    """신고 사유"""
+    SPAM = "SPAM"                    # 스팸·광고
+    ABUSE = "ABUSE"                  # 욕설·비방·괴롭힘
+    INAPPROPRIATE = "INAPPROPRIATE"  # 부적절한 콘텐츠
+    FRAUD = "FRAUD"                  # 사기·허위 정보
+    PRIVACY = "PRIVACY"              # 개인정보 노출
+    OTHER = "OTHER"                  # 기타
+
+
+class ReportStatus(str, Enum):
+    """신고 처리 상태"""
+    PENDING = "PENDING"
+    REVIEWING = "REVIEWING"
+    RESOLVED = "RESOLVED"
+    DISMISSED = "DISMISSED"

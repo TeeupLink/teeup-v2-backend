@@ -1,3 +1,19 @@
 .venv
 .env
 *__pycache__*
+venv
+.vscode/settings.json
+dev
+name.txt
+mock.py
+scripts/apply_mock_users_to_meeting.py
+teeup-264ed-firebase-adminsdk-fbsvc-7fe74e28f0.json
+AGENTS.md
+scripts/loadtest/output/
+
+# 시크릿 (2026-09-08 추적 해제)
+token.json
+
+# 일회성 mock/운영 스크립트
+add_round_guests.py
+bulk_join_club.py

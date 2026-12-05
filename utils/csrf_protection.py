@@ -5,7 +5,6 @@ import secrets
 import hashlib
 import hmac
 import time
-from typing import Dict, Set
 from fastapi import Request, HTTPException, status
 from fastapi.responses import Response
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -39,12 +38,15 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
             "/api/v1/auth/login",
             "/api/v1/auth/register", 
             "/api/v1/auth/refresh",
+            "/api/v1/auth/push-token",
+            "/api/v1/auth/logout",
             "/api/v1/auth/oauth/google/callback",
             "/api/v1/admin/login",
+            "/api/v1/payments/webhook",  # 토스 서버가 부른다. 본문은 토스 조회로 재확인 (backend #51)
             "/api/v1/auth/csrf-token"  # CSRF 토큰 요청은 제외
         }
         # CSRF 토큰 저장소 (실제로는 Redis나 세션에 저장)
-        self.csrf_tokens: Dict[str, float] = {}
+        self.csrf_tokens: dict[str, float] = {}
         self.token_expiry = 3600  # 1시간
         # 전역 인스턴스로 등록
         set_middleware_instance(self)
@@ -52,9 +54,10 @@ class CSRFProtectionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         """강화된 CSRF 검증 미들웨어"""
         logger.debug(f"CSRF Middleware: {request.method} {request.url.path}")
-        # 개발 환경에서는 CSRF 검증 완화
-        if settings.ENVIRONMENT.lower() == "development":
-            logger.debug("Development 환경 - CSRF 검증 건너뜀")
+        # 명시적으로 켰을 때만 검증한다. 근거는 config.CSRF_PROTECTION_ENABLED
+        # 주석에 있다. ENVIRONMENT 에 묶어 두면 운영 승격과 동시에 앱이 깨진다.
+        if not settings.CSRF_PROTECTION_ENABLED:
+            logger.debug("CSRF 검증 비활성 - 건너뜀")
             return await call_next(request)
 
         # GET, HEAD, OPTIONS 요청은 CSRF 검증 제외

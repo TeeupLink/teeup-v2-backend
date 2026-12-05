@@ -1,7 +1,8 @@
 # 클럽별 공지사항 CRUD API들
 from fastapi import APIRouter, Depends, HTTPException, status
+from utils.content_filter import reject_banned_content
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import Optional
 from datetime import datetime
 from utils.datetime_utils import get_kst_now
 
@@ -121,7 +122,7 @@ async def get_club_notices(
             detail=f"서버 내부 오류가 발생했습니다: {str(e)}"
         )
 
-@router.post("/{club_id}/notices", response_model=ClubNoticeResponse)
+@router.post("/{club_id}/notices", response_model=ClubNoticeResponse, dependencies=[Depends(reject_banned_content)])
 async def create_club_notice(
     club_id: str,
     notice_data: ClubNoticeCreate,
@@ -223,14 +224,15 @@ async def create_club_notice(
         author = db.query(User).filter(User.id == notice.author_id).first()
         
         return {
-            "id": notice.id,            "club_id": notice.club_id,
+            "id": notice.id,
+            "club_id": notice.club_id,
             "title": notice.title,
             "content": notice.content,
             "is_important": notice.is_important,
             "is_private": notice.is_private,
             "author_id": notice.author_id,
             "author_name": author.nickname if author else "Unknown",
-            "views": notice.views,
+            "view_count": notice.view_count,
             "created_at": notice.created_at,
             "updated_at": notice.updated_at
         }
@@ -332,7 +334,7 @@ async def get_club_notice_detail(
             "is_private": notice.is_private,
             "author_id": notice.author_id,
             "author_name": author.nickname if author else "Unknown",
-            "views": notice.views,
+            "view_count": notice.view_count,
             "created_at": notice.created_at,
             "updated_at": notice.updated_at
         }
@@ -345,7 +347,7 @@ async def get_club_notice_detail(
             detail="서버 내부 오류가 발생했습니다."
         )
 
-@router.put("/{club_id}/notices/{notice_id}", response_model=ClubNoticeResponse)
+@router.put("/{club_id}/notices/{notice_id}", response_model=ClubNoticeResponse, dependencies=[Depends(reject_banned_content)])
 async def update_club_notice(
     club_id: str,
     notice_id: int,
@@ -426,7 +428,7 @@ async def update_club_notice(
             "is_private": notice.is_private,
             "author_id": notice.author_id,
             "author_name": author.nickname if author else "Unknown",
-            "views": notice.views,
+            "view_count": notice.view_count,
             "created_at": notice.created_at,
             "updated_at": notice.updated_at
         }

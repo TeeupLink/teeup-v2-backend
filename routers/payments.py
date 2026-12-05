@@ -1,18 +1,19 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
-from typing import Optional
 import requests
 import os
 from datetime import datetime, timedelta
+from utils import activity
 from utils.datetime_utils import get_kst_now
 import logging
 from sqlalchemy.orm import Session
 from sqlalchemy import func
 from config import settings
 from database import get_db
-from models import Payment
+from models import Payment, User
 from schemas import PaymentStatus, PaymentMethod
+from utils.toss_payments import toss_auth_headers, parse_payment_method
 
 # 로깅 설정
 logging.basicConfig(level=logging.INFO)
@@ -44,25 +45,25 @@ class PaymentResponse(BaseModel):
     orderName: str
     status: str
     requestedAt: str
-    approvedAt: Optional[str] = None
+    approvedAt: str | None = None
     totalAmount: int
     method: str
-    card: Optional[dict] = None
-    virtualAccount: Optional[dict] = None
-    transfer: Optional[dict] = None
-    mobilePhone: Optional[dict] = None
-    giftCertificate: Optional[dict] = None
-    cashReceipt: Optional[dict] = None
-    discount: Optional[dict] = None
-    cancels: Optional[list] = None
-    secret: Optional[str] = None
+    card: dict | None = None
+    virtualAccount: dict | None = None
+    transfer: dict | None = None
+    mobilePhone: dict | None = None
+    giftCertificate: dict | None = None
+    cashReceipt: dict | None = None
+    discount: dict | None = None
+    cancels: list | None = None
+    secret: str | None = None
     type: str
-    easyPay: Optional[dict] = None
+    easyPay: dict | None = None
     country: str
-    failure: Optional[dict] = None
+    failure: dict | None = None
     isPartialCancelable: bool
-    receipt: Optional[dict] = None
-    checkoutUrl: Optional[str] = None
+    receipt: dict | None = None
+    checkoutUrl: str | None = None
     currency: str
     balanceAmount: int
     suppliedAmount: int
@@ -86,7 +87,7 @@ def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(securit
 async def confirm_payment(
     request: PaymentConfirmRequest,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     """
     토스페이먼츠 결제 승인 API
@@ -95,13 +96,7 @@ async def confirm_payment(
         logger.info(f"결제 승인 요청: {request.paymentKey}, {request.orderId}, {request.amount}")
         
         # 토스페이먼츠 결제 승인 API 호출
-        import base64
-        encoded_key = base64.b64encode(f"{TOSS_SECRET_KEY}:".encode()).decode()
-        
-        headers = {
-            "Authorization": f"Basic {encoded_key}",
-            "Content-Type": "application/json"
-        }
+        headers = toss_auth_headers(TOSS_SECRET_KEY)
         
         data = {
             "paymentKey": request.paymentKey,
@@ -124,7 +119,7 @@ async def confirm_payment(
                 error_data = response.json()
                 error_message = error_data.get('message', '알 수 없는 오류가 발생했습니다.')
                 error_code = error_data.get('code', 'UNKNOWN_ERROR')
-            except:
+            except Exception:
                 error_message = response.text
                 error_code = 'PARSE_ERROR'
             
@@ -154,13 +149,18 @@ async def confirm_payment(
         try:
             # 결제 정보를 데이터베이스에 저장
             payment_record = Payment(
-                user_id=current_user["user_id"],
+                user_id=current_user.id,
                 amount=payment_data.get('totalAmount', 0),
                 currency=payment_data.get('currency', 'KRW'),
                 status=PaymentStatus.SUCCEEDED if payment_data.get('status') == 'DONE' else PaymentStatus.PENDING,
                 payment_provider="TOSS_PAYMENTS",
                 provider_payment_id=payment_data.get('paymentKey', ''),
-                payment_method=PaymentMethod.TOSS_PAY,  # 토스페이먼츠 사용
+                # 토스는 결제 수단을 한글로 돌려준다("카드"/"가상계좌"/"계좌이체").
+                # PaymentMethod 에는 TOSS_PAY 라는 멤버가 없다 - 토스는 결제 수단이
+                # 아니라 PG 사이고, 그건 바로 아래 payment_provider 에 들어간다.
+                # 예전에는 없는 멤버를 읽어 AttributeError 가 났고, 결제 승인이
+                # 성공해도 이 줄에서 터져 기록이 남지 않았다.
+                payment_method=PaymentMethod(parse_payment_method(payment_data.get('method') or '')),
                 payment_key=payment_data.get('paymentKey'),
                 order_id=payment_data.get('orderId'),
                 order_name=payment_data.get('orderName'),
@@ -173,6 +173,13 @@ async def confirm_payment(
             db.add(payment_record)
             db.commit()
             db.refresh(payment_record)
+            activity.log(
+                payment_record.user_id,
+                "PAYMENT",
+                f"결제 {payment_record.amount or 0:,}원 {payment_record.order_name or ''}".strip(),
+                target_type="PAYMENT",
+                target_id=payment_record.id,
+            )
             
             logger.info(f"결제 정보 데이터베이스 저장 완료: {payment_record.id}")
             
@@ -201,7 +208,7 @@ async def confirm_payment(
 async def get_payment(
     payment_key: str,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     """
     결제 정보 조회 API
@@ -209,10 +216,7 @@ async def get_payment(
     try:
         logger.info(f"결제 정보 조회: {payment_key}")
         
-        headers = {
-            "Authorization": f"Basic {TOSS_SECRET_KEY}",
-            "Content-Type": "application/json"
-        }
+        headers = toss_auth_headers(TOSS_SECRET_KEY)
         
         response = requests.get(
             f"{TOSS_BASE_URL}/payments/{payment_key}",
@@ -228,7 +232,7 @@ async def get_payment(
                 error_data = response.json()
                 error_message = error_data.get('message', '알 수 없는 오류가 발생했습니다.')
                 error_code = error_data.get('code', 'UNKNOWN_ERROR')
-            except:
+            except Exception:
                 error_message = response.text
                 error_code = 'PARSE_ERROR'
             
@@ -257,7 +261,7 @@ async def get_payment(
         try:
             local_payment = db.query(Payment).filter(
                 Payment.payment_key == payment_key,
-                Payment.user_id == current_user["user_id"]
+                Payment.user_id == current_user.id
             ).first()
             
             if local_payment:
@@ -295,7 +299,7 @@ async def cancel_payment(
     payment_key: str,
     cancel_reason: str,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     """
     결제 취소 API
@@ -303,10 +307,7 @@ async def cancel_payment(
     try:
         logger.info(f"결제 취소 요청: {payment_key}, 사유: {cancel_reason}")
         
-        headers = {
-            "Authorization": f"Basic {TOSS_SECRET_KEY}",
-            "Content-Type": "application/json"
-        }
+        headers = toss_auth_headers(TOSS_SECRET_KEY)
         
         data = {
             "cancelReason": cancel_reason
@@ -327,7 +328,7 @@ async def cancel_payment(
                 error_data = response.json()
                 error_message = error_data.get('message', '알 수 없는 오류가 발생했습니다.')
                 error_code = error_data.get('code', 'UNKNOWN_ERROR')
-            except:
+            except Exception:
                 error_message = response.text
                 error_code = 'PARSE_ERROR'
             
@@ -357,7 +358,7 @@ async def cancel_payment(
         try:
             payment_record = db.query(Payment).filter(
                 Payment.payment_key == payment_key,
-                Payment.user_id == current_user["user_id"]
+                Payment.user_id == current_user.id
             ).first()
             
             if payment_record:
@@ -392,14 +393,14 @@ async def cancel_payment(
 
 @router.get("/")
 async def get_payment_list(
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
-    status_filter: Optional[str] = None,
-    payment_method_filter: Optional[str] = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    status_filter: str | None = None,
+    payment_method_filter: str | None = None,
     page: int = 1,
     limit: int = 20,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     """
     결제 내역 조회 API
@@ -409,13 +410,13 @@ async def get_payment_list(
         from datetime import datetime
         from sqlalchemy import and_, or_
         
-        logger.info(f"결제 내역 조회 시작 - user_id: {current_user.get('id')}")
+        logger.info(f"결제 내역 조회 시작 - user_id: {current_user.id}")
         
         # 페이지네이션 계산
         offset = (page - 1) * limit
         
         # 기본 쿼리 - 사용자별 결제 내역만 조회
-        query = db.query(Payment).filter(Payment.user_id == current_user.get('id'))
+        query = db.query(Payment).filter(Payment.user_id == current_user.id)
         
         # 날짜 필터링
         if start_date:
@@ -492,22 +493,22 @@ async def get_payment_list(
         
         # 통계 정보 계산
         total_amount = db.query(Payment).filter(
-            Payment.user_id == current_user.get('id'),
+            Payment.user_id == current_user.id,
             Payment.status == PaymentStatus.SUCCEEDED
         ).with_entities(func.sum(Payment.amount)).scalar() or 0
         
         successful_payments = db.query(Payment).filter(
-            Payment.user_id == current_user.get('id'),
+            Payment.user_id == current_user.id,
             Payment.status == PaymentStatus.SUCCEEDED
         ).count()
         
         failed_payments = db.query(Payment).filter(
-            Payment.user_id == current_user.get('id'),
+            Payment.user_id == current_user.id,
             Payment.status == PaymentStatus.FAILED
         ).count()
         
         pending_payments = db.query(Payment).filter(
-            Payment.user_id == current_user.get('id'),
+            Payment.user_id == current_user.id,
             Payment.status == PaymentStatus.PENDING
         ).count()
         
@@ -551,10 +552,10 @@ async def get_payment_list(
 
 @router.get("/statistics")
 async def get_payment_statistics(
-    start_date: Optional[str] = None,
-    end_date: Optional[str] = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(get_current_user)
+    current_user: User = Depends(get_current_user)
 ):
     """
     결제 통계 조회 API
@@ -562,10 +563,10 @@ async def get_payment_statistics(
     try:
         from datetime import datetime, timedelta
         
-        logger.info(f"결제 통계 조회 시작 - user_id: {current_user.get('user_id')}")
+        logger.info(f"결제 통계 조회 시작 - user_id: {current_user.id}")
         
         # 기본 쿼리
-        query = db.query(Payment).filter(Payment.user_id == current_user.get('user_id'))
+        query = db.query(Payment).filter(Payment.user_id == current_user.id)
         
         # 날짜 필터링
         if start_date:
@@ -594,10 +595,10 @@ async def get_payment_statistics(
         
         # 상태별 통계
         status_stats = {}
-        for status in PaymentStatus:
-            count = query.filter(Payment.status == status).count()
-            amount = query.filter(Payment.status == status).with_entities(func.sum(Payment.amount)).scalar() or 0
-            status_stats[status.value] = {
+        for payment_status in PaymentStatus:
+            count = query.filter(Payment.status == payment_status).count()
+            amount = query.filter(Payment.status == payment_status).with_entities(func.sum(Payment.amount)).scalar() or 0
+            status_stats[payment_status.value] = {
                 "count": count,
                 "amount": float(amount)
             }
@@ -638,7 +639,7 @@ async def get_payment_statistics(
         
         monthly_stats.reverse()  # 최신순으로 정렬
         
-        logger.info(f"결제 통계 조회 완료 - user_id: {current_user.get('id')}")
+        logger.info(f"결제 통계 조회 완료 - user_id: {current_user.id}")
         
         return {
             "summary": {

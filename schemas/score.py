@@ -1,20 +1,52 @@
 # 스코어 관련 스키마
-from pydantic import BaseModel, Field
-from typing import List, Optional
 from datetime import datetime
-# 스코어 관련 스키마
-class ScoreCreate(BaseModel):
-    participant_id: int = Field(..., description="참가자 ID")
+
+from pydantic import AliasChoices, BaseModel, Field, model_validator
+
+
+class _ScoreInputBase(BaseModel):
     hole_number: int = Field(..., ge=1, le=18, description="홀 번호")
-    strokes: int = Field(..., ge=1, le=20, description="타수")
+    strokes: int = Field(
+        ...,
+        ge=1,
+        le=20,
+        description="타수",
+        validation_alias=AliasChoices("strokes", "score"),  # 프런트 하위호환
+    )
     par: int = Field(..., ge=3, le=6, description="파")
-    score_to_par: int = Field(..., description="파 대비 점수")
+    score_to_par: int | None = Field(None, description="파 대비 점수")
+
+    @model_validator(mode="after")
+    def validate_or_fill_score_to_par(self):
+        computed = self.strokes - self.par
+        if self.score_to_par is None:
+            self.score_to_par = computed
+            return self
+        if self.score_to_par != computed:
+            raise ValueError("score_to_par는 strokes - par 값과 같아야 합니다.")
+        return self
+
+
+class ScoreCreate(_ScoreInputBase):
+    participant_id: int = Field(..., description="참가자 ID")
+
+
+class MeetingParticipantScoreCreate(_ScoreInputBase):
+    """meeting path 기반 입력용 (participant_id는 URL path 사용)"""
+
 
 class ScoreUpdate(BaseModel):
-    hole_number: Optional[int] = Field(None, ge=1, le=18, description="홀 번호")
-    strokes: Optional[int] = Field(None, ge=1, le=20, description="타수")
-    par: Optional[int] = Field(None, ge=3, le=6, description="파")
-    score_to_par: Optional[int] = Field(None, description="파 대비 점수")
+    hole_number: int | None = Field(None, ge=1, le=18, description="홀 번호")
+    strokes: int | None = Field(
+        None,
+        ge=1,
+        le=20,
+        description="타수",
+        validation_alias=AliasChoices("strokes", "score"),  # 프런트 하위호환
+    )
+    par: int | None = Field(None, ge=3, le=6, description="파")
+    score_to_par: int | None = Field(None, description="파 대비 점수")
+
 
 class ScoreResponse(BaseModel):
     id: int
@@ -28,25 +60,29 @@ class ScoreResponse(BaseModel):
     strokes: int
     par: int
     score_to_par: int
-    created_at: datetime
-    updated_at: datetime
-    
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
     model_config = {"from_attributes": True}
+
 
 class SimpleScoreCreate(BaseModel):
     gross_score: int = Field(..., ge=55, le=144, description="라운딩 스코어 (55-144)")
 
+
 class SimpleScoreResponse(BaseModel):
     message: str
-    score_history_id: Optional[int] = None
-    updated_handicap: Optional[float] = None
+    score_history_id: int | None = None
+    updated_handicap: float | None = None
+
 
 class ScoreListResponse(BaseModel):
-    scores: List[ScoreResponse]
+    scores: list[ScoreResponse]
     total: int
     page: int
     limit: int
     total_pages: int
+
 
 class ScoreStats(BaseModel):
     total_strokes: int
@@ -63,4 +99,3 @@ class ScoreStats(BaseModel):
     double_bogeys: int
     triple_bogeys: int
     worse: int
-

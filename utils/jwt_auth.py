@@ -4,7 +4,7 @@ JWT 토큰 인증 유틸리티
 import jwt
 from datetime import datetime, timedelta, timezone
 from utils.datetime_utils import get_kst_now
-from typing import Optional, Dict, Any
+from typing import Any
 from fastapi import HTTPException, status, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
@@ -14,9 +14,36 @@ from database import get_db
 from models import RefreshTokenBlacklist
 
 # HTTP Bearer 보안 스키마
-security = HTTPBearer()
+security = HTTPBearer(auto_error=False)
 
 logger = logging.getLogger(__name__)
+
+ACCOUNT_TYPES = frozenset({"user", "admin"})
+
+
+def resolve_account_type(payload: dict[str, Any]) -> str:
+    """JWT payload에서 계정 종류(user/admin) 추출. type 클레임은 access/refresh 용도."""
+    account_type = payload.get("account_type")
+    if account_type in ACCOUNT_TYPES:
+        return account_type
+    legacy_type = payload.get("type")
+    if legacy_type in ACCOUNT_TYPES:
+        return legacy_type
+    return "user"
+
+
+def _prepare_token_payload(data: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """
+    입력 data의 type(user/admin)을 account_type으로 분리.
+    password_reset·admin_temp 등 특수 type은 그대로 반환.
+    """
+    to_encode = data.copy()
+    raw_type = to_encode.pop("type", None)
+    if raw_type in ACCOUNT_TYPES:
+        to_encode["account_type"] = raw_type
+        return to_encode, None
+    return to_encode, raw_type
+
 
 class JWTAuth:
     """JWT 토큰 인증 클래스"""
@@ -26,18 +53,20 @@ class JWTAuth:
         self.algorithm = settings.JWT_ALGORITHM
         self.expire_minutes = settings.JWT_EXPIRE_MINUTES
     
-    def create_access_token(self, data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
+    def create_access_token(self, data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
         """액세스 토큰 생성"""
         try:
-            to_encode = data.copy()
+            to_encode, special_type = _prepare_token_payload(data)
             
             if expires_delta:
                 expire = get_kst_now() + expires_delta
             else:
                 expire = get_kst_now() + timedelta(minutes=self.expire_minutes)
             
-            # type이 이미 있으면 덮어쓰지 않음 (password_reset 등 특수 토큰용)
-            if "type" not in to_encode:
+            # 특수 토큰(password_reset 등)은 type 유지, 일반 로그인은 access
+            if special_type is not None:
+                to_encode["type"] = special_type
+            elif "type" not in to_encode:
                 to_encode["type"] = "access"
             
             to_encode.update({
@@ -56,14 +85,15 @@ class JWTAuth:
                 detail="토큰 생성에 실패했습니다"
             )
     
-    def create_refresh_token(self, data: Dict[str, Any]) -> str:
-        """리프레시 토큰 생성 (7일 유효)"""
+    def create_refresh_token(self, data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
+        """리프레시 토큰 생성"""
         try:
             import secrets
             import string
             
-            to_encode = data.copy()
-            expire = get_kst_now() + timedelta(days=7)  # 7일 유효
+            to_encode, _special_type = _prepare_token_payload(data)
+            refresh_delta = expires_delta or timedelta(days=settings.JWT_WEB_REFRESH_EXPIRE_DAYS)
+            expire = get_kst_now() + refresh_delta
             
             # JTI (JWT ID) 생성 - 토큰 무효화를 위한 고유 식별자
             jti = ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(32))
@@ -86,7 +116,7 @@ class JWTAuth:
                 detail="리프레시 토큰 생성에 실패했습니다"
             )
     
-    def verify_token(self, token: str, token_type: str = "access", db: Optional[Session] = None) -> Dict[str, Any]:
+    def verify_token(self, token: str, token_type: str = "access", db: Session | None = None) -> dict[str, Any]:
         """토큰 검증"""
         try:
             # 토큰 형식 검증 (JWT는 3개 부분으로 나뉘어야 함)
@@ -140,6 +170,8 @@ class JWTAuth:
             logger.info(f"토큰 검증 성공 - user_id: {payload.get('id')}")
             return payload
             
+        except HTTPException:
+            raise
         except jwt.ExpiredSignatureError:
             logger.warning("만료된 토큰으로 접근 시도")
             raise HTTPException(
@@ -159,7 +191,7 @@ class JWTAuth:
                 detail="토큰 검증에 실패했습니다"
             )
     
-    def decode_token(self, token: str) -> Dict[str, Any]:
+    def decode_token(self, token: str) -> dict[str, Any]:
         """토큰 디코딩 (검증 없이)"""
         try:
             payload = jwt.decode(token, self.secret_key, algorithms=[self.algorithm], options={"verify_exp": False})

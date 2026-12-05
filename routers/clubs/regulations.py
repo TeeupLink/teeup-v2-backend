@@ -1,7 +1,8 @@
 # 클럽 규정 관리 API들
 from fastapi import APIRouter, Depends, HTTPException, status, Query
+from utils.content_filter import reject_banned_content
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import Optional
 from datetime import datetime
 from utils.datetime_utils import get_kst_now
 
@@ -20,7 +21,7 @@ router = APIRouter(prefix="/clubs", tags=["클럽 규정"])
 
 # ===== 규정 카테고리 관리 =====
 
-@router.post("/{club_id}/regulations/categories", response_model=RegulationCategoryResponse)
+@router.post("/{club_id}/regulations/categories", response_model=RegulationCategoryResponse, dependencies=[Depends(reject_banned_content)])
 async def create_regulation_category(
     club_id: str,
     category_data: RegulationCategoryCreate,
@@ -66,23 +67,23 @@ async def create_regulation_category(
                 detail="클럽 리더나 매니저만 규정 카테고리를 생성할 수 있습니다."
             )
         
-        # 중복 순서 확인
-        existing_category = db.query(RegulationCategory).filter(
-            RegulationCategory.club_id == club.id,  # 실제 클럽 ID 사용
-            RegulationCategory.order == category_data.order
+        # order 결정: 미지정이거나 중복 시 자동 부여
+        order = category_data.order
+        existing_same_order = db.query(RegulationCategory).filter(
+            RegulationCategory.club_id == club.id,
+            RegulationCategory.order == order
         ).first()
-        
-        if existing_category:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="이미 해당 순서를 사용하는 카테고리가 있습니다."
-            )
-        
+        if existing_same_order:
+            max_order = db.query(RegulationCategory).filter(
+                RegulationCategory.club_id == club.id
+            ).count()
+            order = max_order
+
         # 카테고리 생성
         category = RegulationCategory(
             club_id=club.id,  # 실제 클럽 ID 사용
             name=category_data.name,
-            order=category_data.order
+            order=order
         )
         
         db.add(category)
@@ -100,7 +101,7 @@ async def create_regulation_category(
             detail="서버 내부 오류가 발생했습니다."
         )
 
-@router.get("/{club_id}/regulations/categories", response_model=List[RegulationCategoryResponse])
+@router.get("/{club_id}/regulations/categories", response_model=list[RegulationCategoryResponse])
 async def get_regulation_categories(
     club_id: str,
     db: Session = Depends(get_db),
@@ -176,7 +177,25 @@ async def get_regulation_categories(
             detail="서버 내부 오류가 발생했습니다."
         )
 
-@router.put("/{club_id}/regulations/categories/{category_id}", response_model=RegulationCategoryResponse)
+def _resolve_club(db: Session, club_id: str):
+    """club_id(display_id 또는 숫자)로 Club 조회"""
+    club = db.query(Club).filter(
+        Club.display_id == club_id,
+        Club.deleted_at.is_(None)
+    ).first()
+    if not club:
+        try:
+            club_id_int = int(club_id)
+            club = db.query(Club).filter(
+                Club.id == club_id_int,
+                Club.deleted_at.is_(None)
+            ).first()
+        except ValueError:
+            pass
+    return club
+
+
+@router.put("/{club_id}/regulations/categories/{category_id}", response_model=RegulationCategoryResponse, dependencies=[Depends(reject_banned_content)])
 async def update_regulation_category(
     club_id: str,
     category_id: int,
@@ -186,9 +205,32 @@ async def update_regulation_category(
 ):
     """규정 카테고리 수정 (리더/매니저만 가능)"""
     try:
+        # 클럽 조회 (display_id로 먼저 조회)
+        club = db.query(Club).filter(
+            Club.display_id == club_id,
+            Club.deleted_at.is_(None)
+        ).first()
+
+        # if not club:
+        #     # display_id로 찾지 못했으면 숫자로 변환 가능한지 확인 후 id로 조회
+        #     try:
+        #         club_id_int = int(club_id)
+        #         club = db.query(Club).filter(
+        #             Club.id == club_id_int,
+        #             Club.deleted_at.is_(None)
+        #         ).first()
+        #     except ValueError:
+        #         club = None
+
+        # if not club:
+        #     raise HTTPException(
+        #         status_code=status.HTTP_404_NOT_FOUND,
+        #         detail="클럽을 찾을 수 없습니다."
+        #     )
+
         # 클럽 멤버 권한 확인
         membership = db.query(ClubMembership).filter(
-            ClubMembership.club_id == club_id,
+            ClubMembership.club_id == club.id,
             ClubMembership.user_id == current_user.id,
             ClubMembership.role.in_([ClubRole.LEADER, ClubRole.MANAGER])
         ).first()
@@ -202,7 +244,7 @@ async def update_regulation_category(
         # 카테고리 조회
         category = db.query(RegulationCategory).filter(
             RegulationCategory.id == category_id,
-            RegulationCategory.club_id == club_id
+            RegulationCategory.club_id == club.id
         ).first()
         
         if not category:
@@ -214,7 +256,7 @@ async def update_regulation_category(
         # 순서 변경 시 중복 확인
         if category_data.order is not None and category_data.order != category.order:
             existing_category = db.query(RegulationCategory).filter(
-                RegulationCategory.club_id == club_id,
+                RegulationCategory.club_id == club.id,
                 RegulationCategory.order == category_data.order,
                 RegulationCategory.id != category_id
             ).first()
@@ -255,9 +297,32 @@ async def delete_regulation_category(
 ):
     """규정 카테고리 삭제 (리더/매니저만 가능)"""
     try:
+        # 클럽 조회 (display_id로 먼저 조회)
+        club = db.query(Club).filter(
+            Club.display_id == club_id,
+            Club.deleted_at.is_(None)
+        ).first()
+
+        # if not club:
+        #     # display_id로 찾지 못했으면 숫자로 변환 가능한지 확인 후 id로 조회
+        #     try:
+        #         club_id_int = int(club_id)
+        #         club = db.query(Club).filter(
+        #             Club.id == club_id_int,
+        #             Club.deleted_at.is_(None)
+        #         ).first()
+        #     except ValueError:
+        #         club = None
+
+        # if not club:
+        #     raise HTTPException(
+        #         status_code=status.HTTP_404_NOT_FOUND,
+        #         detail="클럽을 찾을 수 없습니다."
+        #     )
+
         # 클럽 멤버 권한 확인
         membership = db.query(ClubMembership).filter(
-            ClubMembership.club_id == club_id,
+            ClubMembership.club_id == club.id,
             ClubMembership.user_id == current_user.id,
             ClubMembership.role.in_([ClubRole.LEADER, ClubRole.MANAGER])
         ).first()
@@ -271,7 +336,7 @@ async def delete_regulation_category(
         # 카테고리 조회
         category = db.query(RegulationCategory).filter(
             RegulationCategory.id == category_id,
-            RegulationCategory.club_id == club_id
+            RegulationCategory.club_id == club.id
         ).first()
         
         if not category:
@@ -571,7 +636,7 @@ async def get_club_regulations_list(
             detail="서버 내부 오류가 발생했습니다."
         )
 
-@router.post("/{club_id}/regulations", response_model=ClubRegulationResponse)
+@router.post("/{club_id}/regulations", response_model=ClubRegulationResponse, dependencies=[Depends(reject_banned_content)])
 async def create_club_regulation(
     club_id: str,
     regulation_data: ClubRegulationCreate,
@@ -719,27 +784,34 @@ async def get_club_regulation(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="클럽 멤버만 규정을 조회할 수 있습니다."
             )
-        
-        # TODO: 실제 규정 데이터베이스 테이블이 구현되면 수정 필요
-        # 임시로 더미 데이터 반환
-        # 작성자 이름 조회
-        author_name = None
-        if current_user:
-            author_name = current_user.realname or current_user.nickname or None
-        
-        regulation = ClubRegulationResponse(
-            id=regulation_id,# 더미 데이터이므로 임시 uuid 생성
-            club_id=club.id,
-            title="샘플 규정",
-            content="샘플 규정 내용",
-            status="ACTIVE",
-            created_by=None,  # 스키마는 Optional[str]이므로 None으로 설정
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
-            author_name=author_name  # 작성자 이름은 author_name에 설정
+
+        # 규정 조회 (클럽 소속 확인)
+        regulation = db.query(Regulation).filter(
+            Regulation.id == regulation_id,
+            Regulation.club_id == club.id,
+        ).first()
+
+        if not regulation:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="규정을 찾을 수 없습니다."
+            )
+
+        category = regulation.category
+        return ClubRegulationResponse(
+            id=regulation.id,
+            club_id=regulation.club_id,
+            category_id=regulation.category_id,
+            title=regulation.title,
+            content=regulation.content,
+            status=regulation.status,
+            created_by=regulation.created_by,
+            created_by_name=regulation.created_by_name,
+            published_at=regulation.published_at,
+            created_at=regulation.created_at,
+            updated_at=regulation.updated_at,
+            category_name=category.name if category else None,
         )
-        
-        return regulation
         
     except HTTPException:
         raise
@@ -750,7 +822,7 @@ async def get_club_regulation(
             detail="서버 내부 오류가 발생했습니다."
         )
 
-@router.put("/{club_id}/regulations/{regulation_id}", response_model=ClubRegulationResponse)
+@router.put("/{club_id}/regulations/{regulation_id}", response_model=ClubRegulationResponse, dependencies=[Depends(reject_banned_content)])
 async def update_club_regulation(
     club_id: str,
     regulation_id: int,

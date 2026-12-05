@@ -17,6 +17,7 @@
 13. [결제 (Payments)](#13-결제-payments)
 14. [결제 수단 (Payment Methods)](#14-결제-수단-payment-methods)
 15. [구독 (Subscriptions)](#15-구독-subscriptions)
+16. [지역 (Region)](#16-지역-region)
 
 ---
 
@@ -39,7 +40,8 @@
 | POST | `/validate-average-score` | 평균 타수 유효성 검사 | `{score: int}` | `{is_valid: bool}` | ❌ |
 | PUT | `/change-password` | 비밀번호 변경 | `{current_password: str, new_password: str}` | [MessageResponse](#messageresponse) | ✅ |
 | DELETE | `/withdraw` | 회원 탈퇴 | - | [MessageResponse](#messageresponse) | ✅ |
-| POST | `/logout` | 로그아웃 | - | [MessageResponse](#messageresponse) | ✅ |
+| POST | `/push-token` | 디바이스 푸시 토큰 등록/해제 | `{push_token: str, token_type: "FCM", enabled: bool}` | [MessageResponse](#messageresponse) | ✅ |
+| POST | `/logout` | 로그아웃 | `{push_token?: str}` | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/refresh` | 토큰 갱신 | `{refresh_token: str}` | `{access_token: str, refresh_token: str}` | ❌ |
 | POST | `/verify-token` | 토큰 검증 | `{token: str}` | `{valid: bool, payload: {}}` | ❌ |
 | POST | `/revoke-token` | 토큰 무효화 | `{token: str}` | [MessageResponse](#messageresponse) | ✅ |
@@ -49,6 +51,10 @@
 | GET | `/terms/{terms_type}` | 약관 조회 | Path: `terms_type` | [TermsResponse](#termsresponse) | ❌ |
 | POST | `/request-password-reset` | 비밀번호 재설정 요청 | `{email: str}` | [MessageResponse](#messageresponse) | ❌ |
 | POST | `/reset-password` | 비밀번호 재설정 | `{token: str, new_password: str}` | [MessageResponse](#messageresponse) | ❌ |
+
+> 모바일 푸시 동작:
+> - 로그인 완료(또는 앱 재실행 후 인증 유지) 시 `POST /api/v1/auth/push-token` 호출로 `enabled=true` 토큰 동기화
+> - 로그아웃 시 `POST /api/v1/auth/logout` 호출 시 해당 사용자의 활성 토큰을 비활성화
 
 ---
 
@@ -87,9 +93,13 @@
 | GET | `/{user_id}/score-history` | 스코어 이력 조회 | - | `List`[[ScoreHistoryResponse](#scorehistoryresponse)] | ✅ |
 | GET | `/{user_id}/last-meeting-result` | 최근 모임 결과 조회 | - | [MeetingResultResponse](#meetingresultresponse)? | ✅ |
 | GET | `/me/schedule` | 내 일정 조회 | - | [UserScheduleResponse](#userscheduleresponse) | ✅ |
-| GET | `/me/rounding-meetings` | 내 라운딩 모임 조회 | - | [RoundingMeetingsResponse](#roundingmeetingsresponse) | ✅ |
+| GET | `/me/rounding-meetings` | 내 라운딩 모임 조회 | Query: `score_status?, page?, limit?` | [RoundingMeetingsResponse](#roundingmeetingsresponse) | ✅ |
 | GET | `/me/rounding-stats` | 라운딩 통계 조회 | - | [RoundingStatsResponse](#roundingstatsresponse) | ✅ |
 | GET | `/stats` | 사용자 통계 조회 | - | [UserStatsResponse](#userstatsresponse) | ✅ |
+
+> 성능/조회 정책:
+> `GET /api/v1/users/me/rounding-meetings`의 `has_hole_scores`는 `meeting_participants.has_hole_scores` 캐시 필드에서 조회합니다.
+> 목록 조회 시 `scores` 테이블을 매 페이지 스캔하지 않습니다.
 
 ---
 
@@ -173,7 +183,6 @@
 | PUT | `/notifications/read-all` | 모든 알림 읽음 처리 | - | [MessageResponse](#messageresponse) | ✅ |
 | GET | `/scores` | 스코어 목록 조회 | Query: `page?, limit?` | [ScoreListResponse](#scorelistresponse) | ✅ |
 | GET | `/meeting_participants` | 모임 참가자 목록 조회 | Query: `meeting_id?` | `List`[[MeetingParticipantResponse](#meetingparticipantresponse)] | ✅ |
-| PUT | `/meeting_participants/{participant_id}/status` | 참가자 상태 변경 | `{status: str}` | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/upload` | 파일 업로드 | FormData: `file` | `{url: str, file_id: int}` | ✅ |
 
 ---
@@ -189,7 +198,7 @@
 | Method | Path | 설명 | Request | Response | 인증 필요 |
 |--------|------|------|---------|----------|----------|
 | POST | `/` | 클럽 생성 | [ClubCreate](#clubcreate) | [ClubResponse](#clubresponse) | ✅ |
-| GET | `/` | 클럽 목록 조회 | Query: `page?, limit?, search?` | `{clubs: [], total: int}` | ✅ |
+| GET | `/` | 클럽 목록 조회 | Query: `page?, limit?, status_filter?, sido_code?, gungu_codes?` | `{clubs: [], total: int}` | ✅ |
 | GET | `/my` | 내 클럽 목록 조회 | - | `{clubs: []}` | ✅ |
 | GET | `/{club_id}` | 클럽 상세 조회 | - | [ClubResponse](#clubresponse) | ✅ |
 | PUT | `/{club_id}` | 클럽 수정 | [ClubUpdate](#clubupdate) | [ClubResponse](#clubresponse) | ✅ |
@@ -204,6 +213,7 @@
 
 | Method | Path | 설명 | Request | Response | 인증 필요 |
 |--------|------|------|---------|----------|----------|
+| GET | `/members/search` | 내가 속한 클럽 구성원 이름 검색 | Query: `name(required), limit?(default:100,max:500)` | [ClubMemberSearchResponse](#clubmembersearchresponse) | ✅ |
 | GET | `/{club_id}/members` | 클럽 멤버 목록 조회 | Query: `status?, role?` | `{members: [], total: int}` | ✅ |
 | POST | `/{club_id}/join` | 클럽 가입 신청 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{club_id}/members` | 클럽 멤버 추가 | [ClubMemberAddRequest](#clubmemberaddrequest) | [MessageResponse](#messageresponse) | ✅ |
@@ -308,14 +318,15 @@
 
 | Method | Path | 설명 | Request | Response | 인증 필요 |
 |--------|------|------|---------|----------|----------|
-| POST | `/{meeting_id}/apply` | 모임 신청 | `{guest_info?}` | [MeetingParticipantResponse](#meetingparticipantresponse) | ✅ |
-| POST | `/{meeting_id}/participants/{participant_id}/approve` | 참가자 승인 | - | [MessageResponse](#messageresponse) | ✅ |
-| POST | `/{meeting_id}/participants/{participant_id}/reject` | 참가자 거부 | `{reason?: str}` | [MessageResponse](#messageresponse) | ✅ |
+| POST | `/{meeting_id}/apply` | 모임 참가 | - | [MeetingParticipantResponse](#meetingparticipantresponse) | ✅ |
+| POST | `/{meeting_id}/guests` | 라운딩 게스트 추가 (생성 후) | [GuestCreate](#guestcreate) | `{message: string, participant_id: int, guest_id: int}` | ✅ |
 | POST | `/{meeting_id}/close-application` | 신청 마감 | - | [MessageResponse](#messageresponse) | ✅ |
-| GET | `/{meeting_id}/application-status` | 신청 상태 조회 | - | `{status: str, can_apply: bool, ...}` | ✅ |
+| GET | `/{meeting_id}/application-status` | 참가 현황 조회 | - | `{participant_count: int, ...}` | ✅ |
 | POST | `/{meeting_id}/start-team-formation` | 팀 편성 시작 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{meeting_id}/teams/auto-formation` | 자동 팀 편성 | [TeamFormationRequest](#teamformationrequest) | [TeamFormationResponse](#teamformationresponse) | ✅ |
 | POST | `/{meeting_id}/teams/confirm` | 팀 편성 확정 | - | [MessageResponse](#messageresponse) | ✅ |
+| GET | `/{meeting_id}/formation-history` | 편성 히스토리 목록 (최신순, 최대 20건, 개설자·리더·매니저) | - | `[{id, title, teams, created_by, created_at}]` | ✅ |
+| POST | `/{meeting_id}/formation-history` | 편성 히스토리 저장 (20건 넘으면 오래된 것 삭제) | `{title?: string, teams: array}` | `{id, title, teams, created_by, created_at}` (201) | ✅ |
 | POST | `/{meeting_id}/teams/{team_id}/members/{member_id}/confirm` | 팀 멤버 확정 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{meeting_id}/start-rounding` | 라운딩 시작 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{meeting_id}/complete-rounding` | 라운딩 종료 | - | [MessageResponse](#messageresponse) | ✅ |
@@ -355,7 +366,7 @@
 ### 5.6 점수 관리
 
 **파일:** `routers/meetings/scores.py`  
-**Prefix:** `/api/v1/scores` (일반), `/api/v1/meetings` (모임 관련)  
+**Prefix:** `/api/v1/scores` (일반), `/api/v1/meetings` (모임 관련), `/api/v1/rounds` (라운드 호환 경로)  
 **태그:** `scores`, `모임 스코어`
 
 #### 일반 스코어 관리
@@ -373,10 +384,16 @@
 
 | Method | Path | 설명 | Request | Response | 인증 필요 |
 |--------|------|------|---------|----------|----------|
-| GET | `/{meeting_id}/participants/{participant_id}/scores` | 참가자 스코어 조회 | Query: `page?, limit?` | [ScoreListResponse](#scorelistresponse) | ✅ |
-| GET | `/{meeting_id}/participants/{participant_id}/scores/stats` | 참가자 스코어 통계 조회 | - | [ScoreStats](#scorestats) | ✅ |
+| GET | `/{meeting_id}/participants/{participant_id}/scores` | 참가자 스코어 조회 | Query: `page?, limit?` (`participant_id`는 숫자 또는 `current`) | [ScoreListResponse](#scorelistresponse) | ✅ |
+| POST | `/{meeting_id}/participants/{participant_id}/scores` | 참가자 홀별 스코어 등록 | [MeetingParticipantScoreCreate](#meetingparticipantscorecreate) (`participant_id`는 숫자 또는 `current`) | [ScoreResponse](#scoreresponse) | ✅ |
+| PUT | `/{meeting_id}/participants/{participant_id}/scores/{score_id}` | 참가자 홀별 스코어 수정 | [ScoreUpdate](#scoreupdate) (`participant_id`는 숫자 또는 `current`) | [ScoreResponse](#scoreresponse) | ✅ |
+| DELETE | `/{meeting_id}/participants/{participant_id}/scores/{score_id}` | 참가자 홀별 스코어 삭제 | (`participant_id`는 숫자 또는 `current`) | [MessageResponse](#messageresponse) | ✅ |
+| GET | `/{meeting_id}/participants/{participant_id}/scores/stats` | 참가자 스코어 통계 조회 | (`participant_id`는 숫자 또는 `current`) | [ScoreStats](#scorestats) | ✅ |
 | POST | `/{meeting_id}/participants/{participant_id}/simple-score` | 간단 스코어 등록 | [SimpleScoreCreate](#simplescorecreate) | [SimpleScoreResponse](#simplescoreresponse) | ✅ |
 | PUT | `/{meeting_id}/participants/{participant_id}/simple-score` | 간단 스코어 수정 | [SimpleScoreCreate](#simplescorecreate) | [SimpleScoreResponse](#simplescoreresponse) | ✅ |
+
+> 위 모임 스코어 경로는 `/api/v1/meetings/...`와 `/api/v1/rounds/...` 모두 동일하게 제공합니다.
+> 홀별 점수 등록/삭제 시 `meeting_participants.has_hole_scores`가 즉시 동기화됩니다.
 
 ### 5.7 비용 관리
 
@@ -407,7 +424,7 @@
 | GET | `/{meeting_id}` | 라운딩 모임 상세 조회 | - | [MeetingResponse](#meetingresponse) | ✅ |
 | PUT | `/{meeting_id}` | 라운딩 모임 수정 | [MeetingUpdate](#meetingupdate) | [MeetingResponse](#meetingresponse) | ✅ |
 | DELETE | `/{meeting_id}` | 라운딩 모임 삭제 | - | [MessageResponse](#messageresponse) | ✅ |
-| POST | `/{meeting_id}/join` | 라운딩 모임 참가 | `{guest_info?: object}` | [MeetingParticipantResponse](#meetingparticipantresponse) | ✅ |
+| POST | `/{meeting_id}/join` | 라운딩 모임 참가 | - | [MeetingParticipantResponse](#meetingparticipantresponse) | ✅ |
 | DELETE | `/{meeting_id}/leave` | 라운딩 모임 탈퇴 | - | [MessageResponse](#messageresponse) | ✅ |
 | GET | `/{meeting_id}/participants` | 참가자 목록 조회 | - | `List`[[MeetingParticipantResponse](#meetingparticipantresponse)] | ✅ |
 | GET | `/{meeting_id}/teams` | 팀 목록 조회 | - | `List`[[TeamResponse](#teamresponse)] | ✅ |
@@ -535,11 +552,8 @@
 | Method | Path | 설명 | Request | Response | 인증 필요 |
 |--------|------|------|---------|----------|----------|
 | GET | `/google` | Google OAuth 로그인 | Query: `redirect_uri?` | Redirect to Google | ❌ |
-| GET | `/google/callback` | Google OAuth 콜백 | Query: `code, state?` | [LoginResponse](#loginresponse) | ❌ |
-| GET | `/kakao` | Kakao OAuth 로그인 | Query: `redirect_uri?` | Redirect to Kakao | ❌ |
-| GET | `/kakao/callback` | Kakao OAuth 콜백 | Query: `code, state?` | [LoginResponse](#loginresponse) | ❌ |
-| GET | `/naver` | Naver OAuth 로그인 | Query: `redirect_uri?` | Redirect to Naver | ❌ |
-| GET | `/naver/callback` | Naver OAuth 콜백 | Query: `code, state?` | [LoginResponse](#loginresponse) | ❌ |
+| POST | `/google/callback` | Google OAuth 콜백 | `{authorizationCode, codeVerifier, redirectUri?, push_token?, token_type?, enabled?}` | [LoginResponse](#loginresponse) | ❌ |
+| GET | `/drive/callback` | Google Drive OAuth 코드 수동 발급용 콜백 | Query: `code, state` | HTML | ❌ |
 
 ---
 
@@ -605,6 +619,20 @@
 
 ---
 
+## 16. 지역 (Region)
+
+**파일:** `routers/region.py`  
+**Prefix:** `/api/v1`  
+**태그:** `region`
+
+| Method | Path | 설명 | Request | Response | 인증 필요 |
+|--------|------|------|---------|----------|----------|
+| GET | `/sido-list` | 시도 목록 조회 | - | `List`[{code, name}] | ❌ |
+| GET | `/gungu-list` | 시군구 목록 조회 | Query: `sido_code` | `List`[{code, name}] | ❌ |
+| POST | `/region-list` | [TEST]공공 API 기반 지역 데이터 동기화 | - | `{success: bool, fetchedCount: int, syncedCount: int?, message: str}` | ❌ |
+
+---
+
 ## 📝 참고사항
 
 - 모든 API는 `/api/v1` prefix를 사용합니다.
@@ -626,6 +654,7 @@
 #### LoginRequest
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/auth/login`](#1-인증-auth) - 로그인
 
 ```json
@@ -638,11 +667,10 @@
 #### LoginResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/auth/login`](#1-인증-auth) - 로그인
 - [POST `/api/v1/auth/register`](#1-인증-auth) - 회원가입
-- [GET `/api/v1/auth/oauth/google/callback`](#11-oauth) - Google OAuth 콜백
-- [GET `/api/v1/auth/oauth/kakao/callback`](#11-oauth) - Kakao OAuth 콜백
-- [GET `/api/v1/auth/oauth/naver/callback`](#11-oauth) - Naver OAuth 콜백
+- [POST `/api/v1/auth/oauth/google/callback`](#11-oauth) - Google OAuth 콜백
 
 ```json
 {
@@ -662,6 +690,7 @@
 #### RegisterRequest
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/auth/register`](#1-인증-auth) - 회원가입
 
 ```json
@@ -680,6 +709,7 @@
 #### AdminLoginRequest
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/login`](#3-관리자-admin) - 관리자 로그인
 
 ```json
@@ -692,6 +722,7 @@
 #### AdminLoginResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/login`](#3-관리자-admin) - 관리자 로그인
 
 ```json
@@ -717,6 +748,7 @@
 **status**: `string` (optional) → enum: [UserStatus](#userstatus)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/users/`](#2-사용자-users) - 사용자 생성
 - [POST `/api/v1/admin/users`](#3-관리자-admin) - 사용자 생성
 
@@ -744,6 +776,7 @@
 #### UserUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/users/me`](#2-사용자-users) - 내 정보 수정
 - [PUT `/api/v1/users/{user_id}`](#2-사용자-users) - 사용자 정보 수정
 - [PUT `/api/v1/admin/users/{user_id}`](#3-관리자-admin) - 사용자 수정
@@ -765,6 +798,7 @@
 **provider**: `string` (optional) → enum: [Provider](#provider)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/auth/me`](#1-인증-auth) - 현재 사용자 정보 조회
 - [GET `/api/v1/users/`](#2-사용자-users) - 사용자 목록 조회
 - [POST `/api/v1/users/`](#2-사용자-users) - 사용자 생성
@@ -812,18 +846,21 @@
 #### ClubCreate
 
 **type**: `string` → enum: [ClubType](#clubtype)
+**필수**: `sido_code` (1개), `gungu_codes` (1~4개)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/`](#4-클럽-clubs) - 클럽 생성
 - [POST `/api/v1/admin/clubs`](#3-관리자-admin) - 클럽 생성
 
 ```json
 {
   "name": string,
+  "sido_code": string,
+  "gungu_codes": [string], // 1~4개
   "type": "REGULAR",
   "description": string,
   "member_count": int,
-  "location": string,
   "contact_info": string,
   "representative_name": string,
   "additional_info": string
@@ -833,15 +870,19 @@
 #### ClubUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}`](#4-클럽-clubs) - 클럽 수정
 - [PUT `/api/v1/admin/clubs/{club_id}`](#3-관리자-admin) - 클럽 수정
+
+**필수**: `sido_code` (1개), `gungu_codes` (1~4개)
 
 ```json
 {
   "name": string,
+  "sido_code": string,
+  "gungu_codes": [string], // 1~4개
   "description": string,
-  "member_count": int,
-  "location": string
+  "member_count": int
 }
 ```
 
@@ -853,6 +894,7 @@
 **membership_role**: `string` (optional) → enum: [ClubRole](#clubrole)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/auth/me`](#1-인증-auth) - 현재 사용자 정보 조회
 - [GET `/api/v1/users/my-clubs`](#2-사용자-users) - 내 클럽 목록 조회
 - [GET `/api/v1/users/{user_id}/clubs`](#2-사용자-users) - 사용자 클럽 목록 조회
@@ -873,11 +915,12 @@
   "id": int,
   "display_id": string (optional),
   "name": string,
+  "sido_code": string (optional),
+  "gungu_codes": [string] (optional),
   "type": "REGULAR",
   "description": string (optional),
   "member_count": int (optional),
   "current_member_count": int (optional),
-  "location": string (optional),
   "contact_info": string (optional),
   "representative_name": string (optional),
   "additional_info": string (optional),
@@ -889,11 +932,53 @@
 }
 ```
 
+#### ClubMemberSearchResponse
+
+**사용되는 엔드포인트:**
+
+- [GET `/api/v1/clubs/members/search`](#4-클럽-clubs) - 내가 속한 클럽 구성원 이름 검색
+
+**요청 예시:**
+
+```http
+GET /api/v1/clubs/members/search?name=홍&limit=50
+Authorization: Bearer {access_token}
+```
+
+**응답 규칙:**
+
+- `data[].members[].handicap` 값은 `handicap`이 있으면 해당 값을 사용합니다.
+- `handicap`이 없으면 `handicap_init` 값을 `handicap` 필드로 내려줍니다.
+
+```json
+{
+  "keyword": string,
+  "data": [
+    {
+      "club_id": int,
+      "club_display_id": string (optional),
+      "club_name": string,
+      "members": [
+        {
+          "id": int,
+          "name": string,
+          "gender": string (optional),
+          "handicap": float (optional)
+        }
+      ]
+    }
+  ],
+  "total_clubs": int,
+  "total_members": int
+}
+```
+
 #### ClubMemberAddRequest
 
 **role**: `string` (optional, default: MEMBER) → enum: [ClubRole](#clubrole)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/clubs/{club_id}/members`](#3-관리자-admin) - 클럽 멤버 추가
 
 ```json
@@ -908,6 +993,7 @@
 **role**: `string` → enum: [ClubRole](#clubrole)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/clubs/{club_id}/members/{user_id}/role`](#3-관리자-admin) - 멤버 역할 변경
 - [PUT `/api/v1/clubs/{club_id}/members/{user_id}/role`](#4-클럽-clubs) - 멤버 역할 변경
 
@@ -922,6 +1008,7 @@
 **regular_fee_cycle**: `string` (optional) → enum: [BillingCycle](#billingcycle)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}/regular-fee`](#4-클럽-clubs) - 정기 회비 수정
 
 ```json
@@ -938,6 +1025,7 @@
 **regular_fee_cycle**: `string` → enum: [BillingCycle](#billingcycle)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/clubs/{club_id}/regular-fee`](#4-클럽-clubs) - 정기 회비 조회
 
 ```json
@@ -952,6 +1040,7 @@
 #### ClubFeeCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/{club_id}/fees`](#4-클럽-clubs) - 회비 생성
 
 ```json
@@ -966,6 +1055,7 @@
 #### ClubFeeUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}/fees/{fee_id}`](#4-클럽-clubs) - 회비 수정
 
 ```json
@@ -980,6 +1070,7 @@
 #### ClubFeeResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/clubs/{club_id}/fees`](#4-클럽-clubs) - 회비 목록 조회
 - [POST `/api/v1/clubs/{club_id}/fees`](#4-클럽-clubs) - 회비 생성
 - [PUT `/api/v1/clubs/{club_id}/fees/{fee_id}`](#4-클럽-clubs) - 회비 수정
@@ -1000,6 +1091,7 @@
 #### ClubNoticeCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/{club_id}/notices`](#4-클럽-clubs) - 공지사항 생성
 
 ```json
@@ -1013,6 +1105,7 @@
 #### ClubNoticeUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}/notices/{notice_id}`](#4-클럽-clubs) - 공지사항 수정
 
 ```json
@@ -1026,6 +1119,7 @@
 #### ClubNoticeResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/clubs/{club_id}/notices`](#4-클럽-clubs) - 공지사항 목록 조회
 - [POST `/api/v1/clubs/{club_id}/notices`](#4-클럽-clubs) - 공지사항 생성
 - [GET `/api/v1/clubs/{club_id}/notices/{notice_id}`](#4-클럽-clubs) - 공지사항 상세 조회
@@ -1047,6 +1141,7 @@
 #### MemberNoteUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}/members/{user_id}/note`](#4-클럽-clubs) - 멤버 노트 수정
 
 ```json
@@ -1058,6 +1153,7 @@
 #### MemberNoteResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/clubs/{club_id}/members/{user_id}/note`](#4-클럽-clubs) - 멤버 노트 조회
 
 ```json
@@ -1079,6 +1175,7 @@
 **team_formation_mode**: `string` → enum: [TeamFormationMode](#teamformationmode)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/meetings/rounding`](#3-관리자-admin) - 라운딩 모임 생성
 - [POST `/api/v1/admin/meetings`](#3-관리자-admin) - 모임 생성
 - [POST `/api/v1/meetings/`](#5-모임-meetings) - 모임 생성
@@ -1108,11 +1205,14 @@
 }
 ```
 
+- `selected_guests`는 라운딩 생성 시 받지 않습니다. 게스트는 생성 후 `POST /api/v1/meetings/{meeting_id}/guests`로 추가합니다.
+
 #### SocialMeetingCreate
 
 **social_settlement_method**: `string` → enum: [SocialSettlementMethod](#socialsettlementmethod)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/meetings/event`](#3-관리자-admin) - 이벤트 모임 생성
 - [POST `/api/v1/admin/meetings`](#3-관리자-admin) - 모임 생성
 - [POST `/api/v1/meetings/`](#5-모임-meetings) - 모임 생성
@@ -1136,6 +1236,7 @@
 #### MeetingUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/meetings/{meeting_id}`](#3-관리자-admin) - 모임 수정
 - [PUT `/api/v1/meetings/{meeting_id}`](#5-모임-meetings) - 모임 수정
 - [PUT `/api/v1/meetings/rounding/{meeting_id}`](#5-모임-meetings) - 라운딩 모임 수정
@@ -1160,6 +1261,7 @@
 **status**: `string` → enum: [MeetingStatus](#meetingstatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/my-meetings`](#2-사용자-users) - 내 모임 목록 조회
 - [GET `/api/v1/admin/meetings/rounding`](#3-관리자-admin) - 라운딩 모임 목록 조회
 - [GET `/api/v1/admin/meetings/event`](#3-관리자-admin) - 이벤트 모임 목록 조회
@@ -1228,10 +1330,9 @@
 #### MeetingParticipantResponse
 
 **participant_type**: `string` → enum: [ParticipantType](#participanttype)  
-**status**: `string` → enum: [MeetingParticipantStatus](#meetingparticipantstatus)  
-**role**: `string` → enum: [MeetingParticipantRole](#meetingparticipantrole)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/meeting_participants`](#3-관리자-admin) - 모임 참가자 목록 조회
 - [GET `/api/v1/meetings/`](#5-모임-meetings) - 참가자 목록 조회
 - [GET `/api/v1/meetings/{participant_id}`](#5-모임-meetings) - 참가자 상세 조회
@@ -1245,10 +1346,8 @@
   "participant_type": "USER",
   "user_name": string,
   "user_nickname": string,
-  "status": "CONFIRMED",
-  "role": "PARTICIPANT",
-  "handicap_index": int,
-  "recent_avg_score": int,
+  "handicap": int,
+  "average_score": int,
   "pace_preference": string,
   "tee_preference": string,
   "is_newbie": boolean,
@@ -1263,6 +1362,7 @@
 **formation_mode**: `string` → enum: [TeamFormationMode](#teamformationmode)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/teams/`](#5-모임-meetings) - 팀 생성
 
 ```json
@@ -1278,6 +1378,7 @@
 **status**: `string` → enum: [TeamStatus](#teamstatus)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/teams/{team_id}`](#5-모임-meetings) - 팀 수정
 
 ```json
@@ -1294,6 +1395,7 @@
 **status**: `string` → enum: [TeamStatus](#teamstatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/teams/`](#5-모임-meetings) - 팀 목록 조회
 - [GET `/api/v1/teams/{team_id}`](#5-모임-meetings) - 팀 상세 조회
 - [POST `/api/v1/teams/`](#5-모임-meetings) - 팀 생성
@@ -1318,6 +1420,7 @@
 **formation_mode**: `string` → enum: [TeamFormationMode](#teamformationmode)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/teams/auto-formation`](#5-모임-meetings) - 자동 팀 편성
 - [POST `/api/v1/teams/auto-formation`](#5-모임-meetings) - 자동 팀 편성
 
@@ -1333,6 +1436,7 @@
 #### TeamFormationResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/teams/auto-formation`](#5-모임-meetings) - 자동 팀 편성
 - [POST `/api/v1/teams/auto-formation`](#5-모임-meetings) - 자동 팀 편성
 
@@ -1349,18 +1453,22 @@
 #### TeamMemberResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/teams/{team_id}/members`](#5-모임-meetings) - 팀 멤버 추가
 
 ```json
 {
   "id": int,
   "team_id": int,
-  "participant_id": int,
+  "user_id": int (nullable),
   "order": int,
   "user_name": string,
   "user_nickname": string,
-  "created_at": datetime (ISO 8601),
-  "updated_at": datetime (ISO 8601)
+  "gender": string (nullable),
+  "handicap": int (nullable),
+  "average_score": int (nullable),
+  "is_guest": boolean (nullable),
+  "created_at": datetime (ISO 8601)
 }
 ```
 
@@ -1371,6 +1479,7 @@
 #### FAQCategoryCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/faq/categories`](#6-faq) - FAQ 카테고리 생성
 
 ```json
@@ -1384,6 +1493,7 @@
 #### FAQCategoryUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/faq/categories/{category_id}`](#6-faq) - FAQ 카테고리 수정
 
 ```json
@@ -1397,6 +1507,7 @@
 #### FAQCategoryResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/faq/categories`](#6-faq) - FAQ 카테고리 목록 조회
 - [POST `/api/v1/admin/faq/categories`](#6-faq) - FAQ 카테고리 생성
 - [PUT `/api/v1/admin/faq/categories/{category_id}`](#6-faq) - FAQ 카테고리 수정
@@ -1416,6 +1527,7 @@
 #### FAQCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/faq`](#6-faq) - FAQ 생성
 
 ```json
@@ -1431,6 +1543,7 @@
 #### FAQUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/faq/{faq_id}`](#6-faq) - FAQ 수정
 
 ```json
@@ -1446,6 +1559,7 @@
 #### FAQResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/faq`](#6-faq) - FAQ 목록 조회
 - [POST `/api/v1/admin/faq`](#6-faq) - FAQ 생성
 - [GET `/api/v1/admin/faq/{faq_id}`](#6-faq) - FAQ 상세 조회
@@ -1472,6 +1586,7 @@
 #### FAQPageResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/faq`](#6-faq) - FAQ 목록 조회
 
 ```json
@@ -1493,6 +1608,7 @@
 **type**: `string` → enum: [NoticeType](#noticetype)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/notices`](#3-관리자-admin) - 공지사항 생성
 - [POST `/api/v1/notices/`](#7-공지사항-notices) - 공지사항 생성
 
@@ -1511,6 +1627,7 @@
 #### NoticeUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/notices/{notice_id}`](#3-관리자-admin) - 공지사항 수정
 - [PUT `/api/v1/notices/{notice_id}`](#7-공지사항-notices) - 공지사항 수정
 
@@ -1529,6 +1646,7 @@
 **type**: `string` → enum: [NoticeType](#noticetype)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/notices`](#3-관리자-admin) - 공지사항 목록 조회
 - [POST `/api/v1/admin/notices`](#3-관리자-admin) - 공지사항 생성
 - [GET `/api/v1/admin/notices/{notice_id}`](#3-관리자-admin) - 공지사항 상세 조회
@@ -1558,6 +1676,7 @@
 #### NoticeListResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/notices`](#3-관리자-admin) - 공지사항 목록 조회
 - [GET `/api/v1/notices/`](#7-공지사항-notices) - 공지사항 목록 조회
 
@@ -1580,6 +1699,7 @@
 **type**: `string` → enum: [InquiryType](#inquirytype)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/inquiries/`](#8-문의-inquiries) - 문의 생성
 
 ```json
@@ -1596,6 +1716,7 @@
 **status**: `string` → enum: [InquiryStatus](#inquirystatus)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/inquiries/{inquiry_id}`](#8-문의-inquiries) - 문의 수정
 
 ```json
@@ -1614,6 +1735,7 @@
 **status**: `string` → enum: [InquiryStatus](#inquirystatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/inquiries`](#3-관리자-admin) - 문의 목록 조회
 - [GET `/api/v1/admin/inquiries/{inquiry_id}`](#3-관리자-admin) - 문의 상세 조회
 - [GET `/api/v1/inquiries/`](#8-문의-inquiries) - 문의 목록 조회
@@ -1640,6 +1762,7 @@
 #### InquiryListResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/inquiries`](#3-관리자-admin) - 문의 목록 조회
 - [GET `/api/v1/inquiries/`](#8-문의-inquiries) - 문의 목록 조회
 
@@ -1656,6 +1779,7 @@
 #### InquiryResponseCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/inquiries/{inquiry_id}/responses`](#3-관리자-admin) - 문의 답변 작성
 - [POST `/api/v1/inquiries/{inquiry_id}/response`](#8-문의-inquiries) - 문의 답변
 
@@ -1670,6 +1794,7 @@
 #### InquiryResponseResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/inquiries/{inquiry_id}/responses`](#3-관리자-admin) - 문의 답변 작성
 - [POST `/api/v1/inquiries/{inquiry_id}/response`](#8-문의-inquiries) - 문의 답변
 - [PUT `/api/v1/inquiries/{inquiry_id}/response/{response_id}`](#8-문의-inquiries) - 문의 답변 수정
@@ -1689,6 +1814,7 @@
 #### InquiryDetailResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/inquiries/{inquiry_id}`](#3-관리자-admin) - 문의 상세 조회
 - [GET `/api/v1/inquiries/{inquiry_id}`](#8-문의-inquiries) - 문의 상세 조회
 
@@ -1709,6 +1835,7 @@
 **type**: `string` → enum: [TermsType](#termstype)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/terms`](#3-관리자-admin) - 약관 생성
 
 ```json
@@ -1725,6 +1852,7 @@
 **type**: `string` → enum: [TermsType](#termstype)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/terms/{terms_type}`](#3-관리자-admin) - 약관 수정 (타입별)
 - [PUT `/api/v1/admin/terms/id/{term_id}`](#3-관리자-admin) - 약관 수정 (ID별)
 
@@ -1742,6 +1870,7 @@
 **type**: `string` → enum: [TermsType](#termstype)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/auth/terms/{terms_type}`](#1-인증-auth) - 약관 조회
 - [GET `/api/v1/admin/terms`](#3-관리자-admin) - 약관 목록 조회
 - [POST `/api/v1/admin/terms`](#3-관리자-admin) - 약관 생성
@@ -1767,6 +1896,7 @@
 #### TermsListResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/terms`](#3-관리자-admin) - 약관 목록 조회
 - [GET `/api/v1/terms/`](#9-약관-terms) - 약관 목록 조회
 
@@ -1790,6 +1920,7 @@
 **status**: `string` → enum: [NotificationStatus](#notificationstatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/notifications`](#2-사용자-users) - 알림 목록 조회
 - [GET `/api/v1/admin/notifications`](#3-관리자-admin) - 알림 목록 조회
 
@@ -1809,6 +1940,7 @@
 #### NotificationSettingsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/notification-settings`](#2-사용자-users) - 알림 설정 조회
 - [PUT `/api/v1/users/notification-settings`](#2-사용자-users) - 알림 설정 수정
 
@@ -1827,6 +1959,7 @@
 #### NotificationSettingsUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/users/notification-settings`](#2-사용자-users) - 알림 설정 수정
 
 ```json
@@ -1847,6 +1980,7 @@
 #### UserMeetingsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/users/{user_id}/meetings`](#3-관리자-admin) - 사용자 모임 목록 조회
 
 ```json
@@ -1861,6 +1995,7 @@
 #### UserHandicapHistoryResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/users/{user_id}/handicap-history`](#3-관리자-admin) - 사용자 핸디캡 이력 조회
 
 ```json
@@ -1881,6 +2016,7 @@
 #### HandicapResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/{user_id}/handicap`](#2-사용자-users) - 핸디캡 조회
 - [GET `/api/v1/users/handicap/calculate/{user_id}`](#2-사용자-users) - 핸디캡 계산
 
@@ -1901,6 +2037,7 @@
 #### ScoreHistoryResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/{user_id}/score-history`](#2-사용자-users) - 스코어 이력 조회
 
 ```json
@@ -1919,6 +2056,7 @@
 #### MeetingResultResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/{user_id}/last-meeting-result`](#2-사용자-users) - 최근 모임 결과 조회
 - [GET `/api/v1/meetings/{meeting_id}/results`](#5-모임-meetings) - 모임 결과 조회
 
@@ -1940,6 +2078,7 @@
 #### UserScheduleResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/me/schedule`](#2-사용자-users) - 내 일정 조회
 
 ```json
@@ -1950,14 +2089,39 @@
 }
 ```
 
+#### RoundingMeetingItem
+
+**사용되는 엔드포인트:**
+
+- [GET `/api/v1/users/me/rounding-meetings`](#2-사용자-users) - 내 라운딩 모임 조회
+
+**필드 설명:**
+
+- `has_hole_scores`: `meeting_participants.has_hole_scores` 기준의 홀별 점수 입력 여부 (`true/false`)
+
+```json
+{
+  "meeting_id": int,
+  "meeting_name": string,
+  "meeting_time": datetime (ISO 8601),
+  "club_name": string,
+  "rounding_completed_at": datetime (ISO 8601),
+  "has_score": boolean,
+  "has_hole_scores": boolean,
+  "gross_score": int (nullable),
+  "net_score": float (nullable)
+}
+```
+
 #### RoundingMeetingsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/me/rounding-meetings`](#2-사용자-users) - 내 라운딩 모임 조회
 
 ```json
 {
-  "data": array[object],
+  "data": array[[RoundingMeetingItem](#roundingmeetingitem)],
   "total": int,
   "page": int,
   "limit": int,
@@ -1968,6 +2132,7 @@
 #### RoundingStatsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/me/rounding-stats`](#2-사용자-users) - 라운딩 통계 조회
 
 ```json
@@ -1985,6 +2150,7 @@
 #### UserStatsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/stats`](#2-사용자-users) - 사용자 통계 조회
 
 ```json
@@ -2011,6 +2177,7 @@
 #### MessageResponse
 
 **사용되는 엔드포인트:**
+
 - 대부분의 POST, PUT, DELETE 엔드포인트에서 사용 (성공/실패 메시지 응답)
 
 ```json
@@ -2023,6 +2190,7 @@
 #### PaginatedResponse
 
 **사용되는 엔드포인트:**
+
 - 페이지네이션이 필요한 목록 조회 엔드포인트에서 사용 (예: [GET `/api/v1/users/`](#2-사용자-users), [GET `/api/v1/clubs/`](#4-클럽-clubs), [GET `/api/v1/meetings/`](#5-모임-meetings) 등)
 
 ```json
@@ -2042,6 +2210,7 @@
 #### RegulationCategoryCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/{club_id}/regulations/categories`](#4-클럽-clubs) - 규정 카테고리 생성
 
 ```json
@@ -2055,6 +2224,7 @@
 #### RegulationCategoryUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}/regulations/categories/{category_id}`](#4-클럽-clubs) - 규정 카테고리 수정
 
 ```json
@@ -2068,6 +2238,7 @@
 #### RegulationCategoryResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/{club_id}/regulations/categories`](#4-클럽-clubs) - 규정 카테고리 생성
 - [GET `/api/v1/clubs/{club_id}/regulations/categories`](#4-클럽-clubs) - 규정 카테고리 목록 조회
 - [PUT `/api/v1/clubs/{club_id}/regulations/categories/{category_id}`](#4-클럽-clubs) - 규정 카테고리 수정
@@ -2089,6 +2260,7 @@
 **status**: `string` → enum: [RegulationStatus](#regulationstatus)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/{club_id}/regulations/categories/{category_id}/articles`](#4-클럽-clubs) - 규정 조항 생성
 
 ```json
@@ -2105,6 +2277,7 @@
 **status**: `string` → enum: [RegulationStatus](#regulationstatus)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/clubs/{club_id}/regulations/categories/{category_id}/articles/{article_id}`](#4-클럽-clubs) - 규정 조항 수정
 
 ```json
@@ -2121,6 +2294,7 @@
 **status**: `string` → enum: [RegulationStatus](#regulationstatus)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/clubs/{club_id}/regulations/categories/{category_id}/articles`](#4-클럽-clubs) - 규정 조항 생성
 - [GET `/api/v1/clubs/{club_id}/regulations/categories/{category_id}/articles`](#4-클럽-clubs) - 규정 조항 목록 조회
 - [PUT `/api/v1/clubs/{club_id}/regulations/categories/{category_id}/articles/{article_id}`](#4-클럽-clubs) - 규정 조항 수정
@@ -2145,6 +2319,7 @@
 #### ClubRegulationsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/clubs/{club_id}/regulations`](#4-클럽-clubs) - 전체 규정 조회
 
 ```json
@@ -2161,6 +2336,7 @@
 #### MeetingStatsResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/meetings/stats`](#5-모임-meetings) - 모임 통계 조회
 
 ```json
@@ -2184,6 +2360,7 @@
 **notification_type**: `string` → enum: [NotificationType](#notificationtype)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/notify`](#5-모임-meetings) - 모임 알림 전송
 
 ```json
@@ -2199,9 +2376,8 @@
 
 #### ParticipantResponse
 
-**role**: `string` → enum: [MeetingParticipantRole](#meetingparticipantrole)
-
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/meetings/{meeting_id}/settlement/available-participants`](#5-모임-meetings) - 정산 가능 참가자 조회
 
 ```json
@@ -2209,7 +2385,6 @@
   "id": int,
   "name": string,
   "email": string,
-  "role": "PARTICIPANT",
   "joined_at": datetime (ISO 8601),
   "is_guest": boolean
 }
@@ -2224,6 +2399,7 @@
 **status**: `string` → enum: [RegulationStatus](#regulationstatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/clubs/{club_id}/regulations/versions`](#4-클럽-clubs) - 규정 버전 목록 조회
 
 ```json
@@ -2250,6 +2426,7 @@
 #### ActivityResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/dashboard/activities`](#3-관리자-admin) - 대시보드 활동 조회
 
 ```json
@@ -2266,6 +2443,7 @@
 **payment_method**: `string` → enum: [PaymentMethod](#paymentmethod)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/refunds`](#3-관리자-admin) - 환불 목록 조회
 
 ```json
@@ -2292,6 +2470,7 @@
 #### ScoreCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/scores/`](#5-모임-meetings) - 스코어 등록
 
 ```json
@@ -2304,10 +2483,14 @@
 }
 ```
 
-#### ScoreUpdate
+> `strokes` 필드는 하위호환으로 `score` 키로도 입력할 수 있습니다.
+
+#### MeetingParticipantScoreCreate
 
 **사용되는 엔드포인트:**
-- [PUT `/api/v1/scores/{score_id}`](#5-모임-meetings) - 스코어 수정
+
+- [POST `/api/v1/meetings/{meeting_id}/participants/{participant_id}/scores`](#5-모임-meetings) - 참가자 홀별 스코어 등록
+- [POST `/api/v1/rounds/{meeting_id}/participants/{participant_id}/scores`](#5-모임-meetings) - 참가자 홀별 스코어 등록
 
 ```json
 {
@@ -2318,12 +2501,38 @@
 }
 ```
 
+> `score_to_par`가 없으면 `strokes - par`로 자동 계산됩니다.
+
+#### ScoreUpdate
+
+**사용되는 엔드포인트:**
+
+- [PUT `/api/v1/scores/{score_id}`](#5-모임-meetings) - 스코어 수정
+- [PUT `/api/v1/meetings/{meeting_id}/participants/{participant_id}/scores/{score_id}`](#5-모임-meetings) - 참가자 홀별 스코어 수정
+- [PUT `/api/v1/rounds/{meeting_id}/participants/{participant_id}/scores/{score_id}`](#5-모임-meetings) - 참가자 홀별 스코어 수정
+
+```json
+{
+  "hole_number": int?,
+  "strokes": int?,
+  "par": int?,
+  "score_to_par": int?
+}
+```
+
+> 일부 필드만 보내도 됩니다. `strokes`/`par`가 변경되면 `score_to_par`는 자동 계산됩니다.
+
 #### ScoreResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/scores/`](#5-모임-meetings) - 스코어 등록
 - [GET `/api/v1/scores/{score_id}`](#5-모임-meetings) - 스코어 상세 조회
 - [PUT `/api/v1/scores/{score_id}`](#5-모임-meetings) - 스코어 수정
+- [POST `/api/v1/meetings/{meeting_id}/participants/{participant_id}/scores`](#5-모임-meetings) - 참가자 홀별 스코어 등록
+- [PUT `/api/v1/meetings/{meeting_id}/participants/{participant_id}/scores/{score_id}`](#5-모임-meetings) - 참가자 홀별 스코어 수정
+- [POST `/api/v1/rounds/{meeting_id}/participants/{participant_id}/scores`](#5-모임-meetings) - 참가자 홀별 스코어 등록
+- [PUT `/api/v1/rounds/{meeting_id}/participants/{participant_id}/scores/{score_id}`](#5-모임-meetings) - 참가자 홀별 스코어 수정
 
 ```json
 {
@@ -2346,9 +2555,11 @@
 #### ScoreListResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/scores`](#3-관리자-admin) - 스코어 목록 조회
 - [GET `/api/v1/scores/`](#5-모임-meetings) - 스코어 목록 조회
 - [GET `/api/v1/meetings/{meeting_id}/participants/{participant_id}/scores`](#5-모임-meetings) - 참가자 스코어 조회
+- [GET `/api/v1/rounds/{meeting_id}/participants/{participant_id}/scores`](#5-모임-meetings) - 참가자 스코어 조회
 
 ```json
 {
@@ -2363,17 +2574,11 @@
 #### SimpleScoreCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 등록
 - [PUT `/api/v1/meetings/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 수정
-
-```json
-{
-  "total_score": int,
-  "putts": int
-}
-```
-
-또는
+- [POST `/api/v1/rounds/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 등록
+- [PUT `/api/v1/rounds/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 수정
 
 ```json
 {
@@ -2384,8 +2589,11 @@
 #### SimpleScoreResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 등록
 - [PUT `/api/v1/meetings/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 수정
+- [POST `/api/v1/rounds/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 등록
+- [PUT `/api/v1/rounds/{meeting_id}/participants/{participant_id}/simple-score`](#5-모임-meetings) - 간단 스코어 수정
 
 ```json
 {
@@ -2398,8 +2606,10 @@
 #### ScoreStats
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/scores/stats/{participant_id}`](#5-모임-meetings) - 참가자 스코어 통계 조회
 - [GET `/api/v1/meetings/{meeting_id}/participants/{participant_id}/scores/stats`](#5-모임-meetings) - 참가자 스코어 통계 조회
+- [GET `/api/v1/rounds/{meeting_id}/participants/{participant_id}/scores/stats`](#5-모임-meetings) - 참가자 스코어 통계 조회
 
 ```json
 {
@@ -2427,6 +2637,7 @@
 #### SettlementResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/settlement/rounding`](#5-모임-meetings) - 라운딩 정산
 - [POST `/api/v1/meetings/{meeting_id}/settlement/social`](#5-모임-meetings) - 소셜 모임 정산
 - [GET `/api/v1/meetings/{meeting_id}/settlement`](#5-모임-meetings) - 정산 정보 조회
@@ -2440,6 +2651,7 @@
 #### MySettlementResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/meetings/{meeting_id}/settlement/my`](#5-모임-meetings) - 내 정산 정보 조회
 
 ```json
@@ -2459,6 +2671,7 @@
 #### ExpenseCreate
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/expenses`](#5-모임-meetings) - 비용 생성
 
 ```json
@@ -2473,6 +2686,7 @@
 #### ExpenseUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/meetings/{meeting_id}/expenses/{expense_id}`](#5-모임-meetings) - 비용 수정
 
 ```json
@@ -2487,6 +2701,7 @@
 #### ExpenseResponse
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/meetings/{meeting_id}/expenses`](#5-모임-meetings) - 비용 생성
 - [GET `/api/v1/meetings/{meeting_id}/expenses/{expense_id}`](#5-모임-meetings) - 비용 상세 조회
 - [PUT `/api/v1/meetings/{meeting_id}/expenses/{expense_id}`](#5-모임-meetings) - 비용 수정
@@ -2507,6 +2722,7 @@
 #### ExpenseListResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/meetings/{meeting_id}/expenses`](#5-모임-meetings) - 비용 목록 조회
 
 ```json
@@ -2522,6 +2738,7 @@
 #### ExpenseParticipantResponse
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/meetings/{meeting_id}/expenses/{expense_id}/participants`](#5-모임-meetings) - 비용 참가자 목록 조회
 - [PUT `/api/v1/meetings/{meeting_id}/expenses/{expense_id}/participants/{participant_id}`](#5-모임-meetings) - 비용 참가자 수정
 
@@ -2539,6 +2756,7 @@
 ```
 
 #### ExpenseParticipantUpdate
+
 ```json
 {
   "amount_paid": int
@@ -2554,6 +2772,7 @@
 **type**: `string` → enum: [PlanType](#plantype)
 
 **사용되는 엔드포인트:**
+
 - [POST `/api/v1/admin/plans`](#3-관리자-admin) - 요금제 생성
 
 ```json
@@ -2575,6 +2794,7 @@
 **type**: `string` → enum: [PlanType](#plantype)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/admin/plans/{plan_id}`](#3-관리자-admin) - 요금제 수정
 
 ```json
@@ -2593,6 +2813,7 @@
 **type**: `string` → enum: [PlanType](#plantype)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/admin/plans`](#3-관리자-admin) - 요금제 목록 조회
 - [POST `/api/v1/admin/plans`](#3-관리자-admin) - 요금제 생성
 - [PUT `/api/v1/admin/plans/{plan_id}`](#3-관리자-admin) - 요금제 수정
@@ -2622,6 +2843,7 @@
 ### 결제 수단 (Payment Methods)
 
 #### PaymentMethodCreate
+
 ```json
 {
   "method_type": string,
@@ -2634,6 +2856,7 @@
 #### PaymentMethodUpdate
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/payment-methods/{method_id}`](#14-결제-수단-payment-methods) - 결제 수단 수정
 
 ```json
@@ -2650,6 +2873,7 @@
 **status**: `string` → enum: [PaymentMethodStatus](#paymentmethodstatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/payment-methods`](#2-사용자-users) - 결제 수단 목록 조회
 - [GET `/api/v1/payment-methods/`](#14-결제-수단-payment-methods) - 결제 수단 목록 조회
 - [POST `/api/v1/payment-methods/`](#14-결제-수단-payment-methods) - 결제 수단 등록
@@ -2674,6 +2898,7 @@
 ### 구독 (Subscriptions)
 
 #### SubscriptionCreate
+
 ```json
 {
   "plan_id": int,
@@ -2686,6 +2911,7 @@
 **status**: `string` → enum: [SubscriptionStatus](#subscriptionstatus)
 
 **사용되는 엔드포인트:**
+
 - [PUT `/api/v1/subscriptions/{subscription_id}`](#15-구독-subscriptions) - 구독 수정
 
 ```json
@@ -2701,6 +2927,7 @@
 **status**: `string` → enum: [SubscriptionStatus](#subscriptionstatus)
 
 **사용되는 엔드포인트:**
+
 - [GET `/api/v1/users/subscriptions`](#2-사용자-users) - 구독 내역 조회
 - [GET `/api/v1/admin/subscriptions`](#3-관리자-admin) - 구독 목록 조회
 - [GET `/api/v1/subscriptions/`](#15-구독-subscriptions) - 구독 목록 조회
@@ -2729,6 +2956,7 @@
 ### 결제 (Payments)
 
 #### PaymentResponse
+
 ```json
 {
   "payment_key": string,
@@ -2745,6 +2973,7 @@
 ```
 
 #### PaymentConfirmRequest
+
 ```json
 {
   "payment_key": string,
@@ -2753,6 +2982,7 @@
 ```
 
 #### PaymentCancelRequest
+
 ```json
 {
   "payment_key": string,
@@ -2767,18 +2997,21 @@
 ---
 
 ### ClubType
+
 - `REGULAR`: 정기 클럽
 - `IRREGULAR`: 비정기 클럽
 
 **사용되는 스키마:** [ClubCreate](#clubcreate), [ClubResponse](#clubresponse)
 
 ### ClubStatus
+
 - `ACTIVE`: 활성
 - `INACTIVE`: 비활성
 
 **사용되는 스키마:** [ClubResponse](#clubresponse)
 
 ### ClubRole
+
 - `MEMBER`: 일반 멤버
 - `MANAGER`: 매니저
 - `LEADER`: 리더
@@ -2786,6 +3019,7 @@
 **사용되는 스키마:** [ClubMemberAddRequest](#clubmemberaddrequest), [ClubMemberRoleUpdateRequest](#clubmemberroleupdaterequest), [ClubResponse](#clubresponse)
 
 ### BillingCycle
+
 - `MONTHLY`: 월간
 - `QUARTERLY`: 분기
 - `YEARLY`: 연간
@@ -2793,6 +3027,7 @@
 **사용되는 스키마:** [RegularFeeUpdate](#regularfeeupdate), [RegularFeeResponse](#regularfeeresponse)
 
 ### MembershipStatus
+
 - `ACTIVE`: 활성
 - `PENDING`: 대기 중
 - `INACTIVE`: 비활성
@@ -2802,6 +3037,7 @@
 **사용되는 스키마:** [ClubResponse](#clubresponse)
 
 ### RegulationStatus
+
 - `ACTIVE`: 활성
 - `INACTIVE`: 비활성
 - `DRAFT`: 초안
@@ -2811,12 +3047,14 @@
 ---
 
 ### MeetingType
+
 - `ROUND`: 라운딩 모임
 - `SOCIAL`: 소셜 모임
 
 **사용되는 스키마:** [RoundingMeetingCreate](#roundingmeetingcreate), [MeetingResponse](#meetingresponse)
 
 ### MeetingSubtype
+
 - `REGULAR`: 정기 모임
 - `IRREGULAR`: 비정기 모임
 - `ONE_TIME`: 일회성 모임
@@ -2824,6 +3062,7 @@
 **사용되는 스키마:** [RoundingMeetingCreate](#roundingmeetingcreate), [MeetingResponse](#meetingresponse)
 
 ### MeetingStatus
+
 - `SCHEDULED`: 예정됨
 - `IN_PROGRESS`: 진행 중
 - `COMPLETED`: 완료됨
@@ -2831,22 +3070,8 @@
 
 **사용되는 스키마:** [MeetingResponse](#meetingresponse)
 
-### MeetingParticipantStatus
-- `PENDING`: 대기 중
-- `CONFIRMED`: 확정됨
-- `CANCELED`: 취소됨
-- `WAITING_LIST`: 대기 명단
-
-**사용되는 스키마:** [MeetingParticipantResponse](#meetingparticipantresponse)
-
-### MeetingParticipantRole
-- `PARTICIPANT`: 참가자
-- `ORGANIZER`: 주최자
-- `CO_ORGANIZER`: 공동 주최자
-
-**사용되는 스키마:** [MeetingParticipantResponse](#meetingparticipantresponse), [ParticipantResponse](#participantresponse)
-
 ### ParticipantType
+
 - `USER`: 사용자
 - `GUEST`: 게스트
 
@@ -2855,12 +3080,14 @@
 ---
 
 ### SettlementMethod
+
 - `EQUAL_SPLIT`: 균등 분할
 - `INDIVIDUAL`: 개별 결제
 
 **사용되는 스키마:** [RoundingMeetingCreate](#roundingmeetingcreate), [MeetingResponse](#meetingresponse)
 
 ### SocialSettlementMethod
+
 - `EQUAL_SPLIT`: 균등 분할
 - `TREASURER_PREPAID`: 회계 선불
 - `CLUB_FUND`: 클럽 자금
@@ -2868,6 +3095,7 @@
 **사용되는 스키마:** [SocialMeetingCreate](#socialmeetingcreate)
 
 ### TeamFormationMode
+
 - `GENDER_SEPARATED_HANDICAP`: 성별 분리 + 핸디캡 기준
 - `GENDER_SEPARATED_PREVIOUS_RECORD`: 성별 분리 + 직전대회 성적 기준
 - `GENDER_SEPARATED_RANDOM`: 성별 분리 + 랜덤
@@ -2878,6 +3106,7 @@
 **사용되는 스키마:** [RoundingMeetingCreate](#roundingmeetingcreate), [MeetingResponse](#meetingresponse), [TeamCreate](#teamcreate), [TeamResponse](#teamresponse), [TeamFormationRequest](#teamformationrequest)
 
 ### TeamStatus
+
 - `DRAFT`: 초안
 - `CONFIRMED`: 확정됨
 - `CANCELED`: 취소됨
@@ -2887,6 +3116,7 @@
 ---
 
 ### UserStatus
+
 - `ACTIVE`: 활성
 - `DEACTIVATED`: 비활성화됨
 - `DELETED`: 삭제됨
@@ -2894,12 +3124,14 @@
 **사용되는 스키마:** [UserCreate](#usercreate), [UserResponse](#userresponse)
 
 ### UserRole
+
 - `USER`: 일반 사용자
 - `ADMIN`: 관리자
 
 **사용되는 스키마:** (현재 사용되지 않음)
 
 ### Provider
+
 - `LOCAL`: 로컬 (이메일 가입)
 - `GOOGLE`: Google
 - `KAKAO`: 카카오
@@ -2910,6 +3142,7 @@
 ---
 
 ### PlanType
+
 - `BASIC`: 기본
 - `PREMIUM`: 프리미엄
 - `ENTERPRISE`: 엔터프라이즈
@@ -2917,6 +3150,7 @@
 **사용되는 스키마:** [PlanCreate](#plancreate), [PlanUpdate](#planupdate), [PlanResponse](#planresponse)
 
 ### PaymentStatus
+
 - `SUCCEEDED`: 성공
 - `PENDING`: 대기 중
 - `FAILED`: 실패
@@ -2924,6 +3158,7 @@
 **사용되는 스키마:** (현재 사용되지 않음)
 
 ### PaymentMethod
+
 - `CARD`: 카드
 - `VIRTUAL_ACCOUNT`: 가상계좌
 - `TRANSFER`: 계좌이체
@@ -2931,6 +3166,7 @@
 **사용되는 스키마:** [RefundResponse](#refundresponse)
 
 ### PaymentMethodStatus
+
 - `ACTIVE`: 활성
 - `INACTIVE`: 비활성
 - `DELETED`: 삭제됨
@@ -2938,6 +3174,7 @@
 **사용되는 스키마:** [PaymentMethodResponse](#paymentmethodresponse)
 
 ### SubscriptionStatus
+
 - `ACTIVE`: 활성
 - `CANCELED`: 취소됨
 - `PAST_DUE`: 연체
@@ -2947,6 +3184,7 @@
 ---
 
 ### NoticeType
+
 - `GENERAL`: 일반
 - `SYSTEM`: 시스템
 - `EVENT`: 이벤트
@@ -2955,6 +3193,7 @@
 **사용되는 스키마:** [NoticeCreate](#noticecreate), [NoticeResponse](#noticeresponse)
 
 ### InquiryType
+
 - `GENERAL`: 일반
 - `TECHNICAL`: 기술
 - `BILLING`: 결제
@@ -2964,6 +3203,7 @@
 **사용되는 스키마:** [InquiryCreate](#inquirycreate), [InquiryResponse](#inquiryresponse)
 
 ### InquiryStatus
+
 - `SUBMITTED`: 제출됨
 - `IN_PROGRESS`: 진행 중
 - `RESOLVED`: 해결됨
@@ -2971,6 +3211,7 @@
 **사용되는 스키마:** [InquiryUpdate](#inquiryupdate), [InquiryResponse](#inquiryresponse)
 
 ### TermsType
+
 - `SERVICE`: 서비스 이용약관
 - `PRIVACY`: 개인정보 처리방침
 - `MARKETING`: 마케팅 수신 동의
@@ -2980,6 +3221,7 @@
 ---
 
 ### NotificationType
+
 - `MEETING_CANCELLATION`: 모임 취소
 - `MEETING_SETTLEMENT_COMPLETED`: 모임 정산 완료
 - `MEETING_COMPLETED`: 모임 완료
@@ -2999,6 +3241,7 @@
 **사용되는 스키마:** [NotificationResponse](#notificationresponse), [MeetingNotificationResponse](#meetingnotificationresponse)
 
 ### NotificationStatus
+
 - `UNREAD`: 읽지 않음
 - `READ`: 읽음
 - `ARCHIVED`: 보관됨
