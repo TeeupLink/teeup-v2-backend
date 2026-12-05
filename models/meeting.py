@@ -275,3 +275,19 @@ class MeetingResult(Base):
     # 관계 설정
     meeting = relationship("Meeting", backref="results")
     user = relationship("User", backref="meeting_results")
+
+
+class MeetingFormationHistory(Base):
+    """팀 편성 히스토리 (사용설명서: 히스토리 저장 → 나중에 [편성 히스토리]에서 다시 본다).
+
+    확정 전 편성안을 모임별로 남긴다. 운영진이 다른 기기에서도 같은 기록을 본다.
+    teams 는 앱이 보낸 편성안을 그대로 담는다 (복원할 때 그대로 돌려준다).
+    """
+    __tablename__ = "meeting_formation_histories"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    meeting_id = Column(Integer, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False, index=True)
+    title = Column(String(100), nullable=False)
+    teams = Column(JSON, nullable=False)
+    created_by = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at = Column(DateTime, nullable=False)
