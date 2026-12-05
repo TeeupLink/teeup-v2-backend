@@ -11,7 +11,8 @@ Cloud Run 은 컨테이너 하나가 $PORT 하나를 듣는다. 앞단에 nginx 
 
 폴백 순서는 nginx 의 `try_files $uri $uri.html $uri/ /index.html` 과 맞춘다.
 Expo 정적 내보내기가 경로마다 .html 파일을 만들기 때문에 `$uri.html` 단계가
-반드시 있어야 한다(/faq -> faq.html).
+반드시 있어야 한다(/faq -> faq.html). 그 뒤 index.html 로 가기 전에 동적 경로
+파일(/notices/3 -> notices/[noticeId].html)을 한 번 더 찾는다.
 """
 import mimetypes
 import os
@@ -129,6 +130,13 @@ class HostStaticFiles:
             candidates.append(root / rel)
             candidates.append(root / (rel + ".html"))
             candidates.append(root / rel / "index.html")
+            # nginx 에는 없던 단계. expo-router 정적 내보내기는 동적 경로를
+            # notices/[noticeId].html 처럼 대괄호 파일로 만든다. 이걸 못 찾고
+            # index.html 로 떨어지면 서버 HTML(랜딩)과 클라이언트 화면(공지 상세)이
+            # 달라 React #418 hydration 오류가 난다.
+            dynamic = self._match_dynamic(root, rel.split("/"))
+            if dynamic is not None:
+                candidates.append(dynamic)
         candidates.append(root / "index.html")
 
         for c in candidates:
@@ -141,6 +149,48 @@ class HostStaticFiles:
                 continue
             if resolved.is_file():
                 return resolved
+        return None
+
+    @staticmethod
+    def _bracket_entries(directory: Path, suffix: str) -> list[Path]:
+        """directory 안의 [param]{suffix} 항목. 캐치올([...rest])은 뒤로 미룬다."""
+        try:
+            names = sorted(os.listdir(directory))
+        except OSError:
+            return []
+        plain, catch_all = [], []
+        for name in names:
+            if not (name.startswith("[") and name.endswith("]" + suffix)):
+                continue
+            (catch_all if name.startswith("[...") else plain).append(directory / name)
+        return plain + catch_all
+
+    def _match_dynamic(self, directory: Path, segments: list[str]) -> Path | None:
+        """경로 조각을 앞에서부터 맞춘다. 같은 자리에서는 고정 이름을 대괄호보다 먼저 본다."""
+        head, rest = segments[0], segments[1:]
+        if not head:
+            return None
+        if not rest:
+            for c in (directory / (head + ".html"), directory / head / "index.html"):
+                if c.is_file():
+                    return c
+            for c in self._bracket_entries(directory, ".html"):
+                if c.is_file():
+                    return c
+            for d in self._bracket_entries(directory, ""):
+                if (d / "index.html").is_file():
+                    return d / "index.html"
+            return None
+        exact = directory / head
+        if exact.is_dir():
+            found = self._match_dynamic(exact, rest)
+            if found is not None:
+                return found
+        for d in self._bracket_entries(directory, ""):
+            if d.is_dir():
+                found = self._match_dynamic(d, rest)
+                if found is not None:
+                    return found
         return None
 
     def _file_response(self, target: Path, url_path: str) -> FileResponse:
