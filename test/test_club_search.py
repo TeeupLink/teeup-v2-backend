@@ -28,7 +28,7 @@ def client():
         db.add(_row(User, id=USER_ID, realname="검색", nickname="검색", email="s@example.com", status="ACTIVE"))
     if not db.query(Club).filter(Club.name.like("검색테스트%")).count():
         db.add(_row(Club, id=9201, name="검색테스트 강남 골프회", location="서울 강남", status="ACTIVE"))
-        db.add(_row(Club, id=9202, name="검색테스트 판교 라운딩", location="성남 분당", status="ACTIVE"))
+        db.add(_row(Club, id=9202, name="검색테스트 판교 라운딩", location="성남 분당", description="주말 새벽 라운딩", status="ACTIVE"))
         db.add(_row(Club, id=9203, name="검색테스트 100%_클럽", location="부산", status="ACTIVE"))
     db.commit()
     db.close()
@@ -63,6 +63,10 @@ def test_클럽명으로_찾는다(client):
 
 def test_활동지역으로_찾는다(client):
     assert _names(client, search="강남") == {"검색테스트 강남 골프회"}
+
+
+def test_설명으로_찾는다(client):
+    assert _names(client, search="새벽") == {"검색테스트 판교 라운딩"}
 
 
 def test_퍼센트와_밑줄은_글자_그대로(client):

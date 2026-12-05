@@ -150,7 +150,7 @@ async def get_clubs(page: int = 1,
                     status_filter: ClubStatus | None = None,
                     sido_code: str | None = Query(None, description="시도 코드"),
                     gungu_codes: list[str] | None = Query(None, description="군구 코드 목록"),
-                    search: str | None = Query(None, description="클럽명·활동지역 검색어"),
+                    search: str | None = Query(None, description="클럽명·설명·활동지역 검색어 (사용설명서 기준)"),
                     db: Session = Depends(get_db),
                     current_user: User = Depends(get_current_active_user)):
     """클럽 목록 조회"""
@@ -178,6 +178,7 @@ async def get_clubs(page: int = 1,
             clubs_query = clubs_query.filter(Club.status == status_filter)
 
         # 앱 클럽 목록 검색창이 보내는 search. 예전에는 받지 않아 검색어가 무시됐다.
+        # 사용설명서: "클럽명, 설명, 위치로 찾는다".
         keyword = (search or "").strip()
         if keyword:
             escaped = keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -185,6 +186,7 @@ async def get_clubs(page: int = 1,
             clubs_query = clubs_query.filter(or_(
                 Club.name.like(pattern, escape="\\"),
                 Club.location.like(pattern, escape="\\"),
+                Club.description.like(pattern, escape="\\"),
             ))
         total = clubs_query.order_by(None).with_entities(func.count(Club.id)).scalar() or 0
 
