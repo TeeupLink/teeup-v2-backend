@@ -10,6 +10,9 @@ from .participants import router as participants_router
 # 워크플로우 관리
 from .workflow import router as workflow_router
 
+# 팀 편성 히스토리
+from .formation_history import router as formation_history_router
+
 # 정산 관리
 from .settlement import router as settlement_router
 
@@ -30,6 +33,7 @@ __all__ = [
     "base_router",
     "participants_router",
     "workflow_router",
+    "formation_history_router",
     "settlement_router",
     "teams_router",
     "scores_router",

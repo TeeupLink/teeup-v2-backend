@@ -51,6 +51,7 @@ from routers.meetings import (
     base_router,
     participants_router,
     workflow_router,
+    formation_history_router,
     settlement_router,
     teams_router,
     scores_router,
@@ -199,6 +200,7 @@ app.include_router(clubs_stats_router, prefix="/api/v1")  # /clubs - 통계
 app.include_router(base_router, prefix="/api/v1")  # /meetings - 기본 CRUD
 app.include_router(participants_router, prefix="/api/v1")  # /meetings - 참가자 관리
 app.include_router(workflow_router, prefix="/api/v1")  # /meetings - 워크플로우
+app.include_router(formation_history_router, prefix="/api/v1")  # /meetings/{id}/formation-history
 app.include_router(settlement_router, prefix="/api/v1")  # /meetings - 정산
 app.include_router(teams_router, prefix="/api/v1")  # /teams - 팀 관리
 app.include_router(scores_router, prefix="/api/v1")  # /scores - 점수 관리

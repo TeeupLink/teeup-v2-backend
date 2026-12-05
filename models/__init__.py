@@ -19,7 +19,8 @@ from .club import (Club, ClubMembership, ClubNotice, ClubFee, RegulationCategory
 
 # Meeting 관련 모델
 from .meeting import (Guest, Meeting, MeetingParticipant, Team, TeamMember, Expense, ExpenseItem,
-                      ExpenseItemParticipant, Score, UserScoreHistory, MeetingResult)
+                      ExpenseItemParticipant, Score, UserScoreHistory, MeetingResult,
+                      MeetingFormationHistory)
 
 # Payment 관련 모델
 from .payment import Plan, Payment, UserPaymentMethod, Subscription
@@ -109,6 +110,7 @@ __all__ = [
     "Score",
     "UserScoreHistory",
     "MeetingResult",
+    "MeetingFormationHistory",
     # Payment
     "Plan",
     "Payment",

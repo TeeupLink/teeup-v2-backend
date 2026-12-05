@@ -325,6 +325,8 @@
 | POST | `/{meeting_id}/start-team-formation` | 팀 편성 시작 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{meeting_id}/teams/auto-formation` | 자동 팀 편성 | [TeamFormationRequest](#teamformationrequest) | [TeamFormationResponse](#teamformationresponse) | ✅ |
 | POST | `/{meeting_id}/teams/confirm` | 팀 편성 확정 | - | [MessageResponse](#messageresponse) | ✅ |
+| GET | `/{meeting_id}/formation-history` | 편성 히스토리 목록 (최신순, 최대 20건, 개설자·리더·매니저) | - | `[{id, title, teams, created_by, created_at}]` | ✅ |
+| POST | `/{meeting_id}/formation-history` | 편성 히스토리 저장 (20건 넘으면 오래된 것 삭제) | `{title?: string, teams: array}` | `{id, title, teams, created_by, created_at}` (201) | ✅ |
 | POST | `/{meeting_id}/teams/{team_id}/members/{member_id}/confirm` | 팀 멤버 확정 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{meeting_id}/start-rounding` | 라운딩 시작 | - | [MessageResponse](#messageresponse) | ✅ |
 | POST | `/{meeting_id}/complete-rounding` | 라운딩 종료 | - | [MessageResponse](#messageresponse) | ✅ |
