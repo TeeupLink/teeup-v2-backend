@@ -383,8 +383,8 @@ async def get_round(meeting_id: int,
     # 프라이빗 라운딩인 경우 권한 체크
     if meeting.is_private:
         # 관리자는 접근 가능
-        from models import Admin
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        from utils.permissions import is_admin_principal
+        admin = is_admin_principal(current_user)
 
         if not admin:
             # 참가자 또는 생성자인지 확인
@@ -407,8 +407,8 @@ async def get_round(meeting_id: int,
                                     detail="프라이빗 라운딩은 참가자/생성자/클럽 리더·매니저만 조회할 수 있습니다.")
     else:
         # 일반 라운딩: 클럽 멤버십 확인 (관리자는 제외)
-        from models import Admin
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        from utils.permissions import is_admin_principal
+        admin = is_admin_principal(current_user)
 
         if not admin:
             membership = db.query(ClubMembership).filter(

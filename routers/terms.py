@@ -19,6 +19,9 @@ from schemas import TermsType, NotificationType, NotificationStatus
 from schemas import (TermsCreate, TermsUpdate, TermsResponse, TermsListResponse, TermsAgreementCreate,
                      TermsAgreementResponse, TermsAgreementBulkCreate, TermsAgreementBulkResponse)
 from routers.auth import get_current_user
+# 약관 관리 라우트는 관리자 토큰으로만 연다. 회원 토큰의 id 를 Admin.id 와 비교하면
+# 번호가 같은 일반 회원이 관리자로 통과한다.
+from routers.admin.deps import get_admin_user
 
 # 인증 관련
 security = HTTPBearer(auto_error=False)
@@ -53,11 +56,11 @@ async def get_terms(page: int = Query(1, ge=1, description="페이지 번호"),
                     type_filter: str | None = Query(None, description="약관 타입 필터"),
                     is_active: bool | None = Query(None, description="활성화 여부 필터"),
                     db: Session = Depends(get_db),
-                    current_user: User = Depends(get_current_user)):
+                    current_admin: dict = Depends(get_admin_user)):
     """약관 목록 조회"""
     try:
         # 관리자 권한 확인
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        admin = db.query(Admin).filter(Admin.id == current_admin["id"], Admin.deleted_at.is_(None)).first()
 
         if not admin:
             raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다")
@@ -104,11 +107,11 @@ async def get_terms(page: int = Query(1, ge=1, description="페이지 번호"),
 
 @router.get("/{terms_id}", response_model=TermsResponse)
 async def get_terms_detail(terms_id: int, db: Session = Depends(get_db),
-                           current_user: User = Depends(get_current_user)):
+                           current_admin: dict = Depends(get_admin_user)):
     """약관 상세 조회"""
     try:
         # 관리자 권한 확인
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        admin = db.query(Admin).filter(Admin.id == current_admin["id"], Admin.deleted_at.is_(None)).first()
 
         if not admin:
             raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다")
@@ -138,11 +141,11 @@ async def get_terms_detail(terms_id: int, db: Session = Depends(get_db),
 @router.post("/", response_model=TermsResponse)
 async def create_terms(terms_data: TermsCreate,
                        db: Session = Depends(get_db),
-                       current_user: User = Depends(get_current_user)):
+                       current_admin: dict = Depends(get_admin_user)):
     """약관 등록"""
     try:
         # 관리자 권한 확인
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        admin = db.query(Admin).filter(Admin.id == current_admin["id"], Admin.deleted_at.is_(None)).first()
 
         if not admin:
             raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다")
@@ -196,11 +199,11 @@ async def create_terms(terms_data: TermsCreate,
 async def update_terms(terms_id: int,
                        terms_data: TermsUpdate,
                        db: Session = Depends(get_db),
-                       current_user: User = Depends(get_current_user)):
+                       current_admin: dict = Depends(get_admin_user)):
     """약관 수정"""
     try:
         # 관리자 권한 확인
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        admin = db.query(Admin).filter(Admin.id == current_admin["id"], Admin.deleted_at.is_(None)).first()
 
         if not admin:
             raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다")
@@ -241,11 +244,11 @@ async def update_terms(terms_id: int,
 
 
 @router.get("/types/", response_model=list[dict])
-async def get_terms_types(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+async def get_terms_types(db: Session = Depends(get_db), current_admin: dict = Depends(get_admin_user)):
     """약관 타입 목록 조회"""
     try:
         # 관리자 권한 확인
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        admin = db.query(Admin).filter(Admin.id == current_admin["id"], Admin.deleted_at.is_(None)).first()
 
         if not admin:
             raise HTTPException(status_code=403, detail="관리자 권한이 필요합니다")

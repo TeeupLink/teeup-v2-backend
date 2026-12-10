@@ -964,11 +964,8 @@ async def get_meeting_settlement(
         # 프라이빗 라운딩인 경우 권한 체크
         if meeting.is_private:
             # 관리자는 접근 가능
-            from models import Admin
-            admin = db.query(Admin).filter(
-                Admin.id == current_user.id,
-                Admin.deleted_at.is_(None)
-            ).first()
+            from utils.permissions import is_admin_principal
+            admin = is_admin_principal(current_user)
             
             if not admin:
                 # 참가자 또는 생성자인지 확인
@@ -992,11 +989,8 @@ async def get_meeting_settlement(
                     )
         else:
             # 일반 라운딩: 관리자가 아닌 경우에만 클럽 멤버십 확인
-            from models import Admin
-            admin = db.query(Admin).filter(
-                Admin.id == current_user.id,
-                Admin.deleted_at.is_(None)
-            ).first()
+            from utils.permissions import is_admin_principal
+            admin = is_admin_principal(current_user)
             
             if not admin:
                 membership = db.query(ClubMembership).filter(

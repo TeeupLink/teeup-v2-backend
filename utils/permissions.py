@@ -158,3 +158,19 @@ def is_meeting_organizer_or_manager(
     except Exception as e:
         logger.error(f"모임 생성자/리더 권한 체크 중 오류: {str(e)}")
         return False
+
+
+def is_admin_principal(current_user) -> bool:
+    """로그인 주체가 운영 관리자(백오피스 토큰)인지.
+
+    get_current_user 는 관리자 토큰이면 Admin 객체를, 회원 토큰이면 User 객체를 돌려준다.
+    관리자 여부는 이 타입으로만 판단한다. 회원 id 를 Admin.id 와 비교하면 번호 공간이
+    달라서, 번호가 우연히 같은 일반 회원이 관리자로 통과한다 (2026-12-10 발견).
+    """
+    from models import Admin
+
+    if isinstance(current_user, Admin):
+        return True
+    if isinstance(current_user, dict):
+        return current_user.get("type") == "admin"
+    return False

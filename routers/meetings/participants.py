@@ -44,8 +44,8 @@ def get_meeting_guests(
     if not user_id:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="인증이 필요합니다.")
 
-    from models import Admin
-    admin = db.query(Admin).filter(Admin.id == user_id, Admin.deleted_at.is_(None)).first()
+    from utils.permissions import is_admin_principal
+    admin = is_admin_principal(current_user)
     if not admin:
         membership = db.query(ClubMembership).filter(
             ClubMembership.club_id == meeting.club_id,

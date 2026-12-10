@@ -200,14 +200,8 @@ def _sync_participant_hole_score_flag(db: Session, participant_id: int) -> bool:
 def check_score_permission(user_id: int, participant_id: int, db: Session) -> bool:
     """스코어 관리 권한 확인 (본인 스코어만 수정 가능)"""
     try:
-        # 사용자 정보 조회하여 관리자인지 확인
-        from models import Admin
-        admin = db.query(Admin).filter(
-            Admin.id == user_id,
-            Admin.deleted_at.is_(None)
-        ).first()
-        if admin:
-            return True  # 관리자는 모든 스코어에 접근 가능
+        # 관리자 우회는 두지 않는다. user_id 는 회원 id 라 Admin.id 와 비교하면 번호가 같은
+        # 일반 회원이 통과한다. 운영 관리자는 백오피스(/admin/scores)로 본다.
             
         # 참가자 정보 조회
         participant = db.query(MeetingParticipant).filter(
@@ -433,19 +427,13 @@ async def get_score(
                 detail="스코어를 찾을 수 없습니다."
             )
         
-        # 권한 확인 (관리자는 모든 스코어 조회 가능)
-        from models import Admin
-        admin = db.query(Admin).filter(
-            Admin.id == current_user.id,
-            Admin.deleted_at.is_(None)
-        ).first()
-        
-        if not admin:
-            if not check_score_permission(current_user.id, score.participant_id, db):
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail="스코어 조회 권한이 없습니다."
-                )
+        # 권한 확인. 운영 관리자는 백오피스(/admin/scores)로 본다. 회원 id 를 Admin.id 와
+        # 비교하던 우회는 번호가 같은 일반 회원을 관리자로 통과시켜서 없앴다.
+        if not check_score_permission(current_user.id, score.participant_id, db):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="스코어 조회 권한이 없습니다."
+            )
         
         return _build_score_response(score)
         

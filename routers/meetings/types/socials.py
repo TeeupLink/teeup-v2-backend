@@ -304,11 +304,8 @@ async def get_social(
         )
     
     # 클럽 멤버십 확인 (관리자는 제외)
-    from models import Admin
-    admin = db.query(Admin).filter(
-        Admin.id == current_user.id,
-        Admin.deleted_at.is_(None)
-    ).first()
+    from utils.permissions import is_admin_principal
+    admin = is_admin_principal(current_user)
     
     if not admin:
         membership = db.query(ClubMembership).filter(

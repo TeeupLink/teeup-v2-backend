@@ -38,8 +38,10 @@ def client():
     if not db.get(Club, CLUB_ID):
         db.add(_row(Club, id=CLUB_ID, name="편성히스토리 테스트 클럽", status="ACTIVE"))
     db.flush()
-    for uid, role in ((OWNER_ID, "MEMBER"), (LEADER_ID, "LEADER"), (MEMBER_ID, "MEMBER")):
-        db.add(_row(ClubMembership, club_id=CLUB_ID, user_id=uid, role=role, status="ACTIVE"))
+    # 멤버십 id 를 고정한다. 자동 번호는 id 를 직접 넣는 다른 테스트와 겹친다.
+    for mid, (uid, role) in enumerate(((OWNER_ID, "MEMBER"), (LEADER_ID, "LEADER"), (MEMBER_ID, "MEMBER")), start=93011):
+        if not db.get(ClubMembership, mid):
+            db.add(_row(ClubMembership, id=mid, club_id=CLUB_ID, user_id=uid, role=role, status="ACTIVE"))
     for mid in (MEETING_ID, EMPTY_MEETING_ID):
         if not db.get(Meeting, mid):
             db.add(_row(Meeting, id=mid, name="편성 테스트 라운딩", meeting_type="ROUND",

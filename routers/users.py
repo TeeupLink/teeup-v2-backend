@@ -1154,14 +1154,10 @@ async def update_user_handicap(
 
         logger.info(f"권한 확인 - current_user_id: {current_user_id}, user_id: {user_id}")
 
-        # 관리자 확인
-        from models import Admin
-
-        admin = (db.query(Admin).filter(Admin.id == current_user_id, Admin.deleted_at.is_(None)).first())
-
-        if current_user_id != user_id and not admin:
-            logger.warning(
-                f"권한 없음 - current_user_id: {current_user_id}, user_id: {user_id}, is_admin: {admin is not None}")
+        # 운영 관리자는 백오피스(/admin)로 본다. 회원 id 를 Admin.id 와 비교하던 우회는 번호가
+        # 같은 일반 회원을 관리자로 통과시켜서 없앴다.
+        if current_user_id != user_id:
+            logger.warning(f"권한 없음 - current_user_id: {current_user_id}, user_id: {user_id}")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="핸디캡을 수정할 권한이 없습니다.",
@@ -1331,11 +1327,10 @@ async def get_user_score_history(
                 detail="사용자를 찾을 수 없습니다.",
             )
 
-        # 권한 확인 (본인 또는 관리자)
-        # Admin 모델 존재 여부로 관리자 확인
-        is_admin = (db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first() is not None)
-
-        if current_user.id != user_id and not is_admin:
+        # 권한 확인 (본인만)
+        # 운영 관리자는 백오피스(/admin)로 본다. 회원 id 를 Admin.id 와 비교하던 우회는 번호가
+        # 같은 일반 회원을 관리자로 통과시켜서 없앴다.
+        if current_user.id != user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="스코어 히스토리 조회 권한이 없습니다.",
@@ -1426,12 +1421,10 @@ async def get_last_meeting_result(
                 detail="사용자를 찾을 수 없습니다.",
             )
 
-        # 권한 확인 (본인 또는 관리자)
-        from models import Admin
-
-        admin = (db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first())
-
-        if current_user.id != user_id and not admin:
+        # 권한 확인 (본인만)
+        # 운영 관리자는 백오피스(/admin)로 본다. 회원 id 를 Admin.id 와 비교하던 우회는 번호가
+        # 같은 일반 회원을 관리자로 통과시켜서 없앴다.
+        if current_user.id != user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="직전 대회 성적 조회 권한이 없습니다.",
