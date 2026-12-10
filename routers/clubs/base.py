@@ -15,6 +15,7 @@ from schemas import (ClubCreate, ClubUpdate, ClubResponse, ClubMembersResponse, 
 from routers.auth import get_current_user, get_current_active_user
 from utils.datetime_utils import get_kst_now
 from utils.region import validate_gungu_codes
+from utils.permissions import MEMBERSHIP_ACTIVE_STATUSES
 
 router = APIRouter(prefix="/clubs", tags=["클럽 관리"])
 
@@ -480,7 +481,7 @@ async def update_club(club_id: str,
                       club_data: ClubUpdate,
                       db: Session = Depends(get_db),
                       current_user: User = Depends(get_current_active_user)):
-    """클럽 정보 수정 (리더/매니저만 가능)"""
+    """클럽 정보 수정 (리더만. 모임 설정만 바꿀 때는 리더·매니저)"""
     try:
         # display_id로 먼저 조회 시도
         club = db.query(Club).filter(Club.display_id == club_id, Club.deleted_at.is_(None)).first()
@@ -497,20 +498,24 @@ async def update_club(club_id: str,
         if not club:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="클럽을 찾을 수 없습니다.")
 
-        # 권한 확인 (리더/매니저 또는 관리자)
-        # 관리자 확인 (Admin 모델 조회)
-        from models import Admin
-        admin = db.query(Admin).filter(Admin.id == current_user.id, Admin.deleted_at.is_(None)).first()
+        # 권한 확인 (사용설명서 기준)
+        # - 클럽 정보(이름·지역·유형·설명 등): 리더만
+        # - 모임 설정(정산 기능 사용 여부)만 바꿀 때: 리더·매니저
+        # 운영 관리자는 백오피스(/admin/clubs)로 수정한다. 여기서 Admin.id 와 회원 id 를
+        # 비교하면 번호가 같은 일반 회원이 관리자로 통과하므로 그런 우회는 두지 않는다.
+        changed = club_data.model_dump(exclude_unset=True, exclude_none=True)
+        only_meeting_settings = set(changed) <= {"settlement_enabled"}
+        allowed_roles = [ClubRole.LEADER, ClubRole.MANAGER] if only_meeting_settings else [ClubRole.LEADER]
+        membership = db.query(ClubMembership).filter(
+            ClubMembership.club_id == club.id,  # 실제 클럽 ID 사용
+            ClubMembership.user_id == current_user.id,
+            ClubMembership.status.in_(MEMBERSHIP_ACTIVE_STATUSES),
+            ClubMembership.role.in_(allowed_roles)).first()
 
-        if not admin:
-            # 관리자가 아니면 리더/매니저 확인
-            membership = db.query(ClubMembership).filter(
-                ClubMembership.club_id == club.id,  # 실제 클럽 ID 사용
-                ClubMembership.user_id == current_user.id,
-                ClubMembership.role.in_([ClubRole.LEADER, ClubRole.MANAGER])).first()
-
-            if not membership:
-                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="클럽 리더나 매니저만 클럽 정보를 수정할 수 있습니다.")
+        if not membership:
+            detail = ("클럽 리더나 매니저만 모임 설정을 바꿀 수 있습니다." if only_meeting_settings
+                      else "클럽 리더만 클럽 정보를 수정할 수 있습니다.")
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
         # 클럽 정보 수정
         if club_data.name is not None:
